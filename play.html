@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play Your Games · PPSSPP Web</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500&family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* Tokens from the Resurf design system (light only), as on index.html. */
+  :root {
+    --ground: #f8f8f8; --card: #efefef; --tile: #f3f3f3; --paper: #fffffd;
+    --ink: #0f100d; --ink-button: #181614; --ink-title: #2b2b29; --ink-body: #6c6d6a;
+    --ink-nav: #5a5a5a; --ink-muted: #767676; --ink-faint: #939393;
+    --line: #e5e6e3; --chip: #dcdcdc; --grey-button: #eeeeee; --blue: #4078e8; --bad: #b4372c;
+    --serif: "EB Garamond", Garamond, "Times New Roman", serif;
+    --sans: "Inter", -apple-system, "SF Pro Text", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --radius-card: 14px; --radius-button: 8px; --radius-small: 6px; --radius-pill: 999px;
+    --shadow-float: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.07);
+    --shadow-tab: 0 1px 2px rgba(0,0,0,.08);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--ground); color: var(--ink-title);
+    font: 400 14px/21px var(--sans); -webkit-font-smoothing: antialiased; }
+  [hidden] { display: none !important; }
+  p { margin: 0; }
+  .wrap { max-width: 896px; margin: 0 auto; padding: 0 32px; }
+  @media (max-width: 600px) { .wrap { padding: 0 16px; } }
+
+  nav { position: sticky; top: 0; z-index: 3; background: linear-gradient(var(--ground) 70%, rgba(248,248,248,0)); }
+  nav .wrap { display: flex; justify-content: space-between; align-items: center; height: 64px; gap: 16px; }
+  .wordmark { font: 500 20px/1 var(--serif); color: var(--ink); text-decoration: none; }
+  .navlinks { display: flex; gap: 24px; font: 500 13px/20px var(--sans); }
+  .navlinks a { color: var(--ink-nav); text-decoration: none; } .navlinks a:hover, .navlinks a[aria-current] { color: var(--ink); }
+
+  .btn { font: 500 13px/20px var(--sans); border: 0; border-radius: var(--radius-button); padding: 8px 14px; cursor: pointer;
+    background: var(--grey-button); color: var(--ink-title); display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
+  .btn.primary { background: var(--ink-button); color: var(--paper); }
+  .btn.small { padding: 5px 11px; border-radius: var(--radius-small); font-size: 12px; }
+  .btn:hover { filter: brightness(.96); } .btn.primary:hover { filter: brightness(1.25); }
+  .btn:disabled { opacity: .45; cursor: default; filter: none; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  h1, h2 { font: 500 40px/44px var(--serif); letter-spacing: -0.02em; color: var(--ink); margin: 0; }
+  h1 span, h2 span { display: block; color: var(--ink-faint); }
+  @media (max-width: 600px) { h1, h2 { font-size: 32px; line-height: 36px; } }
+  .lede { color: var(--ink-body); max-width: 540px; }
+  .hero { padding: 56px 0 28px; display: grid; gap: 16px; }
+
+  /* Upload: one big drop target */
+  .drop { border: 1.5px dashed var(--chip); border-radius: var(--radius-card); background: var(--tile); padding: 28px 20px;
+    display: grid; gap: 10px; justify-items: center; text-align: center; transition: background .15s ease, border-color .15s ease; }
+  .drop.over { background: var(--paper); border-color: var(--ink-faint); }
+  .drop b { font: 500 15px/22px var(--sans); color: var(--ink-title); }
+  .drop small { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
+  .track { width: min(420px, 100%); height: 4px; border-radius: var(--radius-pill); background: var(--chip); overflow: hidden; }
+  .track i { display: block; height: 100%; width: 0; background: var(--ink-button); }
+  .notice { background: var(--card); border-radius: var(--radius-card); padding: 14px 16px; color: var(--ink-body); max-width: 540px; }
+  .notice strong { color: var(--ink-title); font-weight: 500; }
+
+  section { padding: 24px 0 40px; display: grid; gap: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
+  .game { background: var(--card); border-radius: var(--radius-card); padding: 6px 6px 0; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+  .art { position: relative; aspect-ratio: 480 / 272; border-radius: 10px; background: var(--tile) center / cover no-repeat;
+    overflow: hidden; display: grid; place-items: center; cursor: pointer; border: 0; padding: 0; width: 100%; }
+  .art .initial { font: 500 44px/1 var(--serif); color: var(--ink-faint); }
+  .art .icon { position: absolute; left: 10px; bottom: 10px; width: 72px; aspect-ratio: 144 / 80; border-radius: var(--radius-small);
+    background: var(--paper) center / cover no-repeat; box-shadow: var(--shadow-float); }
+  .art .icon.alone { position: static; width: 46%; }
+  .meta { padding: 10px 8px 12px; display: grid; gap: 8px; min-width: 0; }
+  .meta b { font: 500 14px/20px var(--sans); color: var(--ink-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .meta small { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
+  .actions { display: flex; gap: 6px; }
+  .empty { background: var(--card); border-radius: var(--radius-card); padding: 28px 16px; color: var(--ink-body); text-align: center; }
+
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 12px; line-height: 19px; color: var(--ink-muted); margin: 0;
+    background: var(--card); border-radius: var(--radius-card); padding: 14px; max-width: 540px; }
+  .keys dt { color: var(--ink-title); } .keys dd { margin: 0; }
+  kbd { font: 500 11px/14px var(--sans); background: var(--paper); box-shadow: var(--shadow-tab); border-radius: 4px; padding: 2px 5px; color: var(--ink-title); }
+
+  footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 24px 0 48px; }
+  footer .wrap { display: grid; gap: 16px; }
+  footer .tag { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
+  details summary { cursor: pointer; font: 500 13px/20px var(--sans); color: var(--ink-nav); }
+  #log { font: 11px/16px var(--mono); white-space: pre-wrap; max-height: 260px; overflow: auto; color: var(--ink-body);
+    background: var(--card); border-radius: var(--radius-button); padding: 10px; margin-top: 10px; }
+
+  /* Game stage */
+  #stage { position: fixed; inset: 0; background: #000; display: none; }
+  #stage.on { display: grid; place-items: center; }
+  #canvas:focus { outline: none; }
+  /* --ar is the core's aspect ratio (play.js sets it after loading): 480:272, or 16:9 when cropped. */
+  #canvas { --ar: 1.7647; display: block; width: min(100vw, calc(100vh * var(--ar))); height: auto; aspect-ratio: var(--ar); }
+  #hud { position: fixed; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; opacity: 0; transition: opacity .25s ease; }
+  #stage.chrome #hud, #hud:hover, #hud:focus-within { opacity: 1; }
+  #hud .btn { background: rgba(255,255,253,.92); box-shadow: var(--shadow-float); padding: 5px 11px; border-radius: var(--radius-pill); font-size: 12px; }
+  #hud .btn.primary { background: var(--ink-button); color: var(--paper); }
+  #stats { position: fixed; top: 10px; left: 10px; z-index: 2; margin: 0; padding: 8px 10px; border-radius: var(--radius-button);
+    background: rgba(8, 12, 16, .78); color: #d8e4ee; font: 12px/1.45 var(--mono); white-space: pre; pointer-events: none; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2; background: rgba(255,255,253,.94); color: var(--ink-title);
+    padding: 8px 14px; border-radius: var(--radius-pill); box-shadow: var(--shadow-float); font-size: 13px; }
+  #booting { position: fixed; inset: 0; display: grid; place-items: center; color: #9a9a9a; font: 500 20px/1.2 var(--serif); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="launcher">
+  <nav>
+    <div class="wrap">
+      <a class="wordmark" href="./">PPSSPP Web</a>
+      <div class="navlinks"><a href="./">Server library</a><a href="play.html" aria-current="page">Your games</a></div>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <header class="hero">
+      <h1>Play your own games.<span>They never leave this browser.</span></h1>
+      <p class="lede">Choose a PSP disc image from your computer. It's copied into this browser's private storage once, then starts straight away, here or on your next visit. Nothing is uploaded to a server.</p>
+      <div class="drop" id="drop">
+        <b>Drop an ISO or CSO here</b>
+        <small>or</small>
+        <button class="btn primary" id="choose" type="button">Choose a file</button>
+        <input id="file" type="file" accept=".iso,.cso,.chd" hidden>
+        <small id="drop-note">ISO, CSO or CHD. Use games you own.</small>
+        <div class="track" id="copy-bar" hidden><i></i></div>
+      </div>
+      <div class="notice" id="check-box" hidden></div>
+    </header>
+
+    <section aria-labelledby="h-games">
+      <h2 id="h-games">Your games.<span id="games-sub">Stored in this browser.</span></h2>
+      <div class="grid" id="games"></div>
+    </section>
+
+    <section aria-labelledby="h-keys">
+      <h2 id="h-keys">Controls.<span>Keyboard, or a gamepad.</span></h2>
+      <dl class="keys">
+        <dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>D-pad</dd>
+        <dt><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>Analog stick</dd>
+        <dt><kbd>Z</kbd> <kbd>X</kbd> <kbd>A</kbd> <kbd>S</kbd></dt><dd>Cross, Circle, Square, Triangle</dd>
+        <dt><kbd>Q</kbd> <kbd>W</kbd></dt><dd>L, R</dd>
+        <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Start, Select</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Pause, or resume</dd>
+        <dt><kbd>F2</kbd></dt><dd>Speed stats</dd>
+        <dt>Gamepad</dt><dd>DualShock, DualSense or Xbox layout in Chrome or Edge; press a button once after connecting.</dd>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p class="tag">Runs PPSSPP's libretro core, compiled to WebAssembly, with this page's own controls. GPL-2.0-or-later.</p>
+      <details id="diag">
+        <summary>Diagnostics</summary>
+        <div id="log"></div>
+      </details>
+    </div>
+  </footer>
+</div>
+
+<div id="stage">
+  <div id="hud">
+    <button id="pause" class="btn" type="button">Pause</button>
+    <button id="fs" class="btn" type="button">Fullscreen</button>
+    <button id="quit" class="btn primary" type="button">Your games</button>
+  </div>
+  <div id="booting">Starting…</div>
+  <pre id="stats" aria-live="off" hidden></pre>
+  <div id="toast" hidden></div>
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+</div>
+
+<script src="psp-meta.js"></script>
+<script src="core/runtime.js"></script>
+<script src="play.js"></script>
+</body>
+</html>
