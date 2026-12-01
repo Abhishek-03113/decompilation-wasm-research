@@ -61,6 +61,12 @@ bun start            # http://localhost:8080/play.html
   the disc (`public/psp-meta.js`, shared with the server library page). `uploads/` sits outside
   `memstick/`, so the server library's sync never prunes it. Saves go to `memstick/PSP/SAVEDATA`, shared
   by both pages.
+- **Fast copy:** up to 4 workers (`public/copy-worker.js`, one per core) each copy their own 8 MB pieces of
+  the chosen file into the same OPFS file, through sync access handles opened in `readwrite-unsafe` mode
+  (several writers on one file, Chrome and Edge 121+); without that mode one worker copies everything.
+  Tekken 6 (816 MB) on a 4-core test machine, measured with `tools/copy-bench.js`, every copy byte-identical:
+  previous single stream on the page 3.1-3.5 s; 1 worker 1.8-1.9 s; 2 workers 1.3-1.4 s; 3 workers 1.3 s;
+  4 workers 1.1-1.2 s. `?copyworkers=N` sets the count for measuring.
 - **Build:** `build.sh core` configures PPSSPP with `-DLIBRETRO=ON` on the same patched tree as the Classic
   build (`patches/libretro-wasm.patch` makes the core a static library and links it with `core/host.c` into
   `ppsspp-core.js`). PPSSPP's assets are preloaded at `/system/PPSSPP`, the core's system directory.
@@ -271,6 +277,7 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 
 ## Tools
 
+- `tools/copy-bench.js <game.iso> [runs] [url]`: times adding a game on Your games and checks the stored copy is byte-identical.
 - `tools/play-menu.js <game.iso> [outdir] [url]`: the in-game menu: save state, change a setting, load state, reload.
 - `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,
   boots it with the libretro core, presses keys on a schedule and saves screenshots with the stats.

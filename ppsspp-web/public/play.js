@@ -78,32 +78,24 @@ async function addFile(file) {
       throw new Error(`Not enough browser storage: ${formatSize(file.size)} needed, ${formatSize(est.quota - est.usage)} free.`)
     }
     const dir = await uploadsDir()
-    const handle = await dir.getFileHandle(name, { create: true })
-    const writable = await handle.createWritable()
-    const reader = file.stream().getReader()
-    let done = 0, last = 0
+    const t0 = performance.now()
+    let shown = 0
+    const progress = (done) => {
+      if (performance.now() - shown < 100 && done < file.size) return
+      shown = performance.now()
+      fill.style.width = (done / file.size * 100).toFixed(1) + '%'
+      $('drop-note').textContent = `Copying ${file.name}: ${formatSize(done)} of ${formatSize(file.size)}`
+    }
+    let workers
     try {
-      for (;;) {
-        const { value, done: end } = await reader.read()
-        if (end) break
-        await writable.write(value)
-        done += value.byteLength
-        if (performance.now() - last > 100) {
-          last = performance.now()
-          fill.style.width = (done / file.size * 100).toFixed(1) + '%'
-          $('drop-note').textContent = `Copying ${file.name}: ${formatSize(done)} of ${formatSize(file.size)}`
-        }
-      }
-      fill.style.width = '100%'
-      $('drop-note').textContent = 'Saving…'
-      await writable.close()
+      workers = await copyParallel(file, name, progress)
     } catch (e) {
-      await writable.abort().catch(() => {})
       await dir.removeEntry(name).catch(() => {})
       throw e
     }
+    const secs = (performance.now() - t0) / 1000
+    log(`Copied ${file.name} (${formatSize(file.size)}) in ${secs.toFixed(1)} s with ${workers} worker${workers === 1 ? '' : 's'}`)
     $('drop-note').textContent = `Added ${name} (${formatSize(file.size)}).`
-    log(`Copied ${file.name} into browser storage as ${UPLOADS}/${name}`)
     await showGames()
   } catch (e) {
     $('drop-note').textContent = 'Could not add the game: ' + e.message
@@ -113,6 +105,55 @@ async function addFile(file) {
     $('choose').disabled = false
     bar.hidden = true
     fill.style.width = '0'
+  }
+}
+
+// Copies `file` into OPFS uploads/<name> with several workers (copy-worker.js), each reading its own
+// 8 MB pieces of the file and writing them at the same offsets through its own sync access handle.
+// Reading the chosen file and writing to storage then overlap across threads instead of running one
+// chunk at a time on the page. Needs "readwrite-unsafe" sync handles (Chrome and Edge 121+) for more
+// than one writer; otherwise one worker copies everything. Returns the number of workers used.
+const COPY_PIECE = 8 << 20
+
+async function copyParallel(file, name, progress) {
+  // ?copyworkers=N overrides the count, for measuring (1 = the single-worker fallback).
+  const asked = parseInt(new URLSearchParams(location.search).get('copyworkers'), 10)
+  const want = Math.max(1, Math.min(asked > 0 ? Math.min(asked, 8) : Math.min(4, navigator.hardwareConcurrency || 4), Math.ceil(file.size / COPY_PIECE)))
+  const workers = []
+  const call = (w, msg) => new Promise((resolve, reject) => {
+    w.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data))
+    w.onerror = (e) => reject(new Error(e.message || 'copy worker failed'))
+    w.postMessage(msg)
+  })
+  try {
+    // The first worker creates the file at its full size; the others then open it alongside.
+    const first = new Worker('copy-worker.js')
+    workers.push(first)
+    const r = await call(first, { open: { file, name, dir: [UPLOADS], size: file.size, unsafe: want > 1 } })
+    if (r.unsafe) {
+      for (let i = 1; i < want; i++) {
+        const w = new Worker('copy-worker.js')
+        try { if ((await call(w, { open: { file, name, dir: [UPLOADS], unsafe: true } })).unsafe) { workers.push(w); continue } } catch {}
+        w.terminate()
+        break
+      }
+    }
+    let next = 0, done = 0
+    const lane = async (w) => {
+      while (next < file.size) {
+        const start = next
+        next = Math.min(file.size, start + COPY_PIECE)
+        done += (await call(w, { range: [start, next] })).copied
+        progress(done)
+      }
+    }
+    await Promise.all(workers.map(lane))
+    progress(file.size)
+    $('drop-note').textContent = 'Saving…'
+    for (const w of workers) await call(w, { close: true })
+    return workers.length
+  } finally {
+    for (const w of workers) w.terminate()
   }
 }
 
