@@ -1,0 +1,50 @@
+diff --git a/libretro/CMakeLists.txt b/libretro/CMakeLists.txt
+index 6ec20705d6..82cd430fc9 100644
+--- a/libretro/CMakeLists.txt
++++ b/libretro/CMakeLists.txt
+@@ -29,7 +29,12 @@ set(LIBRETRO_SRCS ${LIBRETRO_SRCS}
+ 
+ include_directories(libretro)
+ 
+-add_library(ppsspp_libretro SHARED ${LIBRETRO_SRCS})
++if(EMSCRIPTEN)
++	# No shared libraries in WebAssembly: the core is linked statically with the browser host (below).
++	add_library(ppsspp_libretro STATIC ${LIBRETRO_SRCS})
++else()
++	add_library(ppsspp_libretro SHARED ${LIBRETRO_SRCS})
++endif()
+ set(LIBRARY_OUTPUT_PATH "${CMAKE_BINARY_DIR}")
+ set_target_properties(ppsspp_libretro PROPERTIES PREFIX "")
+ if(ANDROID)
+@@ -37,7 +42,7 @@ if(ANDROID)
+ endif()
+ target_include_directories(ppsspp_libretro PRIVATE libretro-common/include)
+ 
+-if(NOT MSVC)
++if(NOT MSVC AND NOT EMSCRIPTEN)
+    if (APPLE OR IOS)
+    	target_link_libraries(ppsspp_libretro objc "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/libretro.osx.def")
+    else()
+@@ -48,3 +53,22 @@ target_link_libraries(ppsspp_libretro Core ${CMAKE_THREAD_LIBS_INIT})
+ if(ANDROID)
+ 	target_link_libraries(ppsspp_libretro log)
+ endif()
++
++if(EMSCRIPTEN AND WEB_CORE_HOST)
++	# The browser runtime: the core plus a host shim (ppsspp-web/core/host.c) that implements the
++	# libretro callbacks; the page drives it through the shim's exported host_* functions.
++	add_executable(ppsspp-core ${WEB_CORE_HOST})
++	target_include_directories(ppsspp-core PRIVATE libretro-common/include)
++	set_target_properties(ppsspp-core PROPERTIES SUFFIX ".js")
++	target_link_libraries(ppsspp-core ppsspp_libretro)
++	target_link_options(ppsspp-core PRIVATE
++		-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1 -sGL_ENABLE_GET_PROC_ADDRESS=1
++		-sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=512MB -sMAXIMUM_MEMORY=2GB
++		-sSTACK_SIZE=8MB -sDEFAULT_PTHREAD_STACK_SIZE=4MB -sPTHREAD_POOL_SIZE=16
++		-sWASMFS=1 -sFORCE_FILESYSTEM=1 -sEXIT_RUNTIME=0 -sENVIRONMENT=web,worker
++		-sMODULARIZE=1 -sEXPORT_NAME=createPPSSPPCore
++		-sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,UTF8ToString,stringToUTF8,ccall,cwrap
++		"--preload-file=${CMAKE_BINARY_DIR}/assets@/system/PPSSPP"
++		$<$<BOOL:${WASM_DEBUG}>:-sASSERTIONS=2 -sSTACK_OVERFLOW_CHECK=2 --profiling-funcs>
++		$<$<BOOL:${WASM_PROFILE}>:--profiling-funcs>)
++endif()

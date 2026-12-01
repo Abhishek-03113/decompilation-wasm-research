@@ -11,3 +11,5 @@ memstick/*
 __pycache__/
 public/config.json
 shot.png
+# build.sh work tree (Emscripten SDK, SDL, PPSSPP source, build output)
+.work/

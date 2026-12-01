@@ -1,7 +1,10 @@
 #!/bin/sh
 # Builds PPSSPP for the browser and copies the result into public/build/.
 #
-#   sh build.sh [work-dir]          (default work dir: ./.work)
+#   sh build.sh [classic|core|all] [work-dir]   (default: classic, work dir ./.work)
+#     classic  PPSSPP's SDL frontend with its own menus  -> public/build/PPSSPPSDL.{js,wasm,data}
+#     core     PPSSPP's libretro core + core/host.c       -> public/build/ppsspp-core.{js,wasm,data}
+#              (played from public/play.html through public/core/runtime.js)
 #   WASM_PROFILE=ON sh build.sh     keep C++ function names for Chrome DevTools profiles
 #   WASM_DEBUG=ON sh build.sh       runtime assertions and stack checks (slow)
 #
@@ -10,6 +13,8 @@
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
+TARGET=classic
+case "${1:-}" in classic|core|all) TARGET=$1; shift ;; esac
 WORK=${1:-$HERE/.work}
 PPSSPP_COMMIT=7710606
 SDL_TAG=release-3.4.2   # the version Emscripten's sdl3 port expects
@@ -43,26 +48,39 @@ if [ ! -d ppsspp ]; then
   (cd ext/armips && git submodule update --init --depth 1)
   cd ..
 fi
+# The libretro core's helpers (file streams, VFS); only the core target uses them.
+[ -f ppsspp/libretro/libretro-common/include/libretro.h ] || (cd ppsspp && git submodule update --init --depth 1 libretro/libretro-common)
 # (Re)apply our patches whenever they change, so a `git pull` here reaches an existing work dir.
-PATCH_SUM=$(cat "$HERE/patches/ppsspp-wasm.patch" "$HERE/patches/aemu_postoffice-wasm.patch" | cksum)
+PATCH_SUM=$(cat "$HERE/patches/ppsspp-wasm.patch" "$HERE/patches/libretro-wasm.patch" "$HERE/patches/aemu_postoffice-wasm.patch" | cksum)
 if [ "$(cat ppsspp/.web-patches 2>/dev/null)" != "$PATCH_SUM" ]; then
   echo "Applying patches/"
-  (cd ppsspp && git checkout -q -- . && git apply "$HERE/patches/ppsspp-wasm.patch")
+  (cd ppsspp && git checkout -q -- . && git apply "$HERE/patches/ppsspp-wasm.patch" && git apply "$HERE/patches/libretro-wasm.patch")
   (cd ppsspp/ext/aemu_postoffice && git checkout -q -- . && git apply "$HERE/patches/aemu_postoffice-wasm.patch")
   echo "$PATCH_SUM" > ppsspp/.web-patches
 fi
 
-# 4. Configure and build the SDL frontend for WebAssembly.
+# 4. Configure and build for WebAssembly. Both targets share the patched tree and these options.
 cd ppsspp
-emcmake cmake -B build-web -G Ninja -Wno-dev \
-  -DCMAKE_BUILD_TYPE=Release -DX86=OFF -DX86_64=OFF \
+COMMON="-G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release -DX86=OFF -DX86_64=OFF \
   -DHEADLESS=OFF -DHEADLESS_CROSS:BOOL=OFF -DUSING_GLES2=ON \
   -DUSE_DISCORD=OFF -DUSE_MINIUPNPC=OFF -DUSE_SYSTEM_LIBPNG=OFF -DUSE_FFMPEG=ON \
   -DUSE_NO_MMAP=ON -DUSE_CCACHE=OFF -DUNITTEST=OFF -DATLAS_TOOL=OFF \
-  -DWASM_DEBUG="${WASM_DEBUG:-OFF}" -DWASM_PROFILE="${WASM_PROFILE:-OFF}"
-ninja -C build-web PPSSPPSDL
-
-# 5. Copy the output next to the page.
+  -DWASM_DEBUG=${WASM_DEBUG:-OFF} -DWASM_PROFILE=${WASM_PROFILE:-OFF}"
 mkdir -p "$HERE/public/build"
-cp build-web/PPSSPPSDL.js build-web/PPSSPPSDL.wasm build-web/PPSSPPSDL.data "$HERE/public/build/"
-echo "Done. Start the server with: cd $HERE && bun install && bun start"
+
+if [ "$TARGET" = classic ] || [ "$TARGET" = all ]; then
+  # PPSSPP's SDL frontend, with its own menus (index.html).
+  emcmake cmake -B build-web $COMMON
+  ninja -C build-web PPSSPPSDL
+  cp build-web/PPSSPPSDL.js build-web/PPSSPPSDL.wasm build-web/PPSSPPSDL.data "$HERE/public/build/"
+fi
+
+if [ "$TARGET" = core ] || [ "$TARGET" = all ]; then
+  # PPSSPP's libretro core linked with our host shim (play.html). Its assets (compat.ini, fonts,
+  # shaders) are preloaded at /system/PPSSPP, the system directory the shim reports.
+  emcmake cmake -B build-core $COMMON -DLIBRETRO=ON -DWEB_CORE_HOST="$HERE/core/host.c"
+  rm -rf build-core/assets && cp -r assets build-core/assets
+  ninja -C build-core ppsspp-core
+  cp build-core/libretro/ppsspp-core.js build-core/libretro/ppsspp-core.wasm build-core/libretro/ppsspp-core.data "$HERE/public/build/"
+fi
+echo "Done ($TARGET). Start the server with: cd $HERE && bun install && bun start"

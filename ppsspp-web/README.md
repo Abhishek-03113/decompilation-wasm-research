@@ -14,6 +14,7 @@ Players can't add files. First target game: **Tekken 6**.
 
 ```sh
 sh build.sh          # ~30-40 min the first time: Emscripten SDK, SDL3, PPSSPP at 7710606 + patches/
+                     # (sh build.sh core: the libretro core for Your games; sh build.sh all: both)
 cp /path/to/Tekken6.iso memstick/ISO/   # games go on the server's memory stick
 bun install
 bun start            # http://localhost:8080  (bun --watch: bun run dev)
@@ -43,6 +44,43 @@ played). `?menu` opens PPSSPP's own menu instead, with no game; the menu test to
 Use current Chrome or Edge first; Firefox and Safari are untested so far. The page has to be served
 with the COOP/COEP headers that `server.ts` sends, from `localhost` or HTTPS, or threads are disabled
 and PPSSPP won't start.
+
+## Your games: the libretro core (`play.html`)
+
+A second page, **Your games** (`/play.html`), plays disc images the player picks from their own computer,
+with **PPSSPP's libretro core** driven by our own runtime instead of RetroArch. There are no PPSSPP menus:
+picking a game boots it.
+
+```sh
+sh build.sh core     # libretro core + core/host.c -> public/build/ppsspp-core.{js,wasm,data}
+bun start            # http://localhost:8080/play.html
+```
+
+- **Adding a game:** choose or drop an ISO, CSO or CHD. It's copied into the browser's private storage
+  (OPFS) under `uploads/`, never sent to a server, and listed with the title, disc ID and art read from
+  the disc (`public/psp-meta.js`, shared with the server library page). `uploads/` sits outside
+  `memstick/`, so the server library's sync never prunes it. Saves go to `memstick/PSP/SAVEDATA`, shared
+  by both pages.
+- **Build:** `build.sh core` configures PPSSPP with `-DLIBRETRO=ON` on the same patched tree as the Classic
+  build (`patches/libretro-wasm.patch` makes the core a static library and links it with `core/host.c` into
+  `ppsspp-core.js`). PPSSPP's assets are preloaded at `/system/PPSSPP`, the core's system directory.
+- **Host shim (`core/host.c`):** implements every libretro callback in C. Video: the core draws into the
+  canvas's WebGL2 context (default framebuffer). Audio: the same ring buffer and AudioWorklet as Classic, with
+  ~60 ms queued before playing because the core hands over a frame of audio at a time. Input: a 20-entry array
+  the page writes each frame (joypad + two sticks). Settings: core options, defaults from the core's own
+  definitions, overridable from the page (`host_set_option`, `host_options_json` for a settings screen).
+  Storage: `/opfs` mounted from a helper thread.
+- **Runtime (`public/core/runtime.js`, `PSPCore`):** loads the module, runs `retro_run` once per PSP frame
+  from `requestAnimationFrame` (skipping frames on faster screens), keyboard and standard-mapping gamepads,
+  pause, stats.
+- **Threads:** the core's GL path runs emulation on its own `EmuThread` and replays the recorded GL commands
+  in `retro_run` on the page's main thread, the same split as Classic; the non-blocking
+  `GLRenderManager::ThreadFrame()` patch covers both.
+- **Status (1 Dec 2026):** Tekken 6 copied in (816 MB, 6 s), boots in 1.5 s, and plays from the logo through
+  the title screen to profile creation with keyboard input (`tools/play-upload.js`). Menus at 59 fps; 25-40 fps
+  in 3D scenes on this GPU-less test machine (SwiftShader), like Classic. The 16:9 crop is on (960x540).
+- **Not yet:** settings screen, save states, controller remapping, touch controls, quitting to the list
+  without a reload. See the plan: https://claude.ai/artifact/UjBPbwprYV2KnbqJEWA4Vi
 
 ## Playing
 
@@ -221,6 +259,8 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 
 ## Tools
 
+- `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,
+  boots it with the libretro core, presses keys on a schedule and saves screenshots with the stats.
 - `tools/server-sync.js <memstick-dir>`: first visit, repeat visit, then server-side delete and change; screenshots the game list.
 - `tools/boot-game.js ISO/<file> [outdir] [seconds] [keys]`: boots a server game directly with `?boot=`,
   presses keys on a schedule (e.g. `'[[15,"z"],[40,"Space"]]'`), saves a screenshot and the stats every 5 s, and the console log.
