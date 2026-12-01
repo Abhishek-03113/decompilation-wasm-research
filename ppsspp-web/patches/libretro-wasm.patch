@@ -48,3 +48,93 @@ index 6ec20705d6..82cd430fc9 100644
 +		$<$<BOOL:${WASM_DEBUG}>:-sASSERTIONS=2 -sSTACK_OVERFLOW_CHECK=2 --profiling-funcs>
 +		$<$<BOOL:${WASM_PROFILE}>:--profiling-funcs>)
 +endif()
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 50e9903826..83def1772e 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -596,7 +596,9 @@ static void check_variables(CoreParameter &coreParam)
+        g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
+    }
+ #else
+-   g_Config.iCpuCore = (int)CPUCore::INTERPRETER;
++   // WebAssembly has no JIT, but PPSSPP's IR interpreter (what the standalone web build uses) is
++   // several times faster than the plain interpreter this used to force.
++   g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
+ #endif
+ 
+    var.key = "ppsspp_fast_memory";
+@@ -1422,7 +1424,19 @@ namespace Libretro {
+    std::atomic<EmuThreadState> emuThreadState(EmuThreadState::DISABLED);
+ 
+    static std::thread emuThread;
++#ifdef __EMSCRIPTEN__
++   // Browser build: time spent in each part of an emulated frame on the emulation thread, in
++   // microseconds, summed since start (the page reads them through PPSSPPWebCore_Stat).
++   static std::atomic<uint64_t> webFrames{0}, webBeginUs{0}, webRunUs{0}, webEndUs{0}, webPresentUs{0};
++   #define WEB_MARK(var) const double var = time_now_d()
++   #define WEB_ADD(counter, a, b) counter += (uint64_t)(((b) - (a)) * 1e6)
++#else
++   #define WEB_MARK(var)
++   #define WEB_ADD(counter, a, b)
++#endif
++
+    static void EmuFrame() {
++      WEB_MARK(t0);
+       ctx->SetRenderTarget();
+       Draw::DrawContext *draw = ctx->GetDrawContext();
+       if (draw) {
+@@ -1434,7 +1448,9 @@ namespace Libretro {
+          gpu->BeginHostFrame(displayLayoutConfig);
+       }
+ 
++      WEB_MARK(t1);
+       PSP_RunLoopWhileState();
++      WEB_MARK(t2);
+       switch (coreState) {
+       case CORE_NEXTFRAME:
+       case CORE_POWERDOWN:
+@@ -1463,10 +1479,19 @@ namespace Libretro {
+          gpu->CopyDisplayToOutput(displayLayoutConfig);
+       }
+ 
++      WEB_MARK(t3);
+       if (draw) {
+          draw->EndFrame();
+          draw->Present(Draw::PresentMode::FIFO);
+       }
++      WEB_MARK(t4);
++      WEB_ADD(webBeginUs, t0, t1);
++      WEB_ADD(webRunUs, t1, t2);
++      WEB_ADD(webEndUs, t2, t3);
++      WEB_ADD(webPresentUs, t3, t4);
++#ifdef __EMSCRIPTEN__
++      webFrames++;
++#endif
+    }
+ 
+    static void EmuThreadFunc() {
+@@ -2192,3 +2217,24 @@ bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) { re
+ std::string NativeLoadSecret(std::string_view nameOfSecret) {
+    return "";
+ }
++
++#ifdef __EMSCRIPTEN__
++// For the browser host (ppsspp-web/core/host.c): counters for the page's stats and benchmarks.
++//   0 emulated frames, 1-4 microseconds in begin of frame / PSP CPU+GPU run / end of frame / Present,
++//   10 PSP vblanks per second, 11 game frames per second, 12 speed in percent of 59.94 Hz.
++// (emscripten.h clashes with libretro-common's FILE redefinition here, so EMSCRIPTEN_KEEPALIVE is spelled out.)
++extern "C" __attribute__((used)) double PPSSPPWebCore_Stat(int which) {
++   float vps = 0.0f, fps = 0.0f, actual = 0.0f;
++   switch (which) {
++   case 0: return (double)Libretro::webFrames.load();
++   case 1: return (double)Libretro::webBeginUs.load();
++   case 2: return (double)Libretro::webRunUs.load();
++   case 3: return (double)Libretro::webEndUs.load();
++   case 4: return (double)Libretro::webPresentUs.load();
++   case 10: __DisplayGetFPS(&vps, &fps, &actual); return vps;
++   case 11: __DisplayGetFPS(&vps, &fps, &actual); return fps;
++   case 12: __DisplayGetFPS(&vps, &fps, &actual); return vps / (59.94f / 100.0f);
++   default: return -1.0;
++   }
++}
++#endif

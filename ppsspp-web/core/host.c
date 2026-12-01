@@ -38,6 +38,7 @@ static unsigned g_width = 480, g_height = 272;   // size the core renders at (ca
 static float g_aspect = 480.0f / 272.0f;
 static double g_fps = 59.94, g_sample_rate = 44100.0;
 static uint32_t g_frames_presented = 0, g_runs = 0;
+static double g_run_ms = 0, g_run_max_ms = 0;   // time in retro_run on the page's thread
 static char g_message[512];
 static uint32_t g_message_serial = 0;
 static char g_game_path[1024];
@@ -445,7 +446,11 @@ EMSCRIPTEN_KEEPALIVE int host_load(const char *path) {
 EMSCRIPTEN_KEEPALIVE void host_run(void) {
 	if (g_state != HOST_LOADED) return;
 	g_runs++;
+	double t0 = emscripten_get_now();
 	retro_run();
+	double ms = emscripten_get_now() - t0;
+	g_run_ms += ms;
+	if (ms > g_run_max_ms) g_run_max_ms = ms;
 }
 
 EMSCRIPTEN_KEEPALIVE int host_state(void) { return g_state; }
@@ -456,6 +461,9 @@ EMSCRIPTEN_KEEPALIVE double host_fps(void) { return g_fps; }
 EMSCRIPTEN_KEEPALIVE double host_sample_rate(void) { return g_sample_rate; }
 EMSCRIPTEN_KEEPALIVE uint32_t host_frames_presented(void) { return g_frames_presented; }
 EMSCRIPTEN_KEEPALIVE uint32_t host_runs(void) { return g_runs; }
+// Milliseconds spent in retro_run since start, and the longest single call (reset by reading).
+EMSCRIPTEN_KEEPALIVE double host_run_ms(void) { return g_run_ms; }
+EMSCRIPTEN_KEEPALIVE double host_run_max_ms(void) { double m = g_run_max_ms; g_run_max_ms = 0; return m; }
 EMSCRIPTEN_KEEPALIVE uint32_t host_audio_dropped(void) { return g_audio_dropped; }
 EMSCRIPTEN_KEEPALIVE uint32_t host_message_serial(void) { return g_message_serial; }
 EMSCRIPTEN_KEEPALIVE const char *host_message(void) { return g_message; }

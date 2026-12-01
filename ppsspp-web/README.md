@@ -98,7 +98,20 @@ bun start            # http://localhost:8080/play.html
     OPFS `options/global.json`; this page defaults to 2x rendering (960x544). The canvas follows the core's
     output size.
   - Tested with `tools/play-menu.js` (open, save slot 1, set 1x resolution, play on, load slot 1, reload).
-- **Not yet:** controller remapping, touch controls, per-game settings, quitting to the list without a reload. See the plan: https://claude.ai/artifact/UjBPbwprYV2KnbqJEWA4Vi
+- **Not yet:** controller remapping, touch controls, per-game settings, quitting to the list without a reload.
+- **CPU core:** upstream's libretro code forces PPSSPP's plain interpreter under Emscripten; the patch uses the
+  IR interpreter instead (what Classic uses). Tekken 6 fight, emulation work per frame 23 ms -> 13.5 ms.
+- **Benchmark (`tools/core-bench.js`):** boots the game, loads a save-state slot (`--state 1`) so every run is
+  the same scene, and logs speed, fps and per-frame time on each thread once a second: on the emulation thread
+  begin (mostly waiting for the page), run (PSP CPU + GPU commands), end, present (core counters
+  `PPSSPPWebCore_Stat`); on the page, time in `retro_run` (`host_run_ms`). `--option key=value` sets core
+  settings, `--profile` records a CPU profile of every thread (build with `WASM_PROFILE=ON` for C++ names),
+  `--gpu` uses the machine's GPU instead of SwiftShader.
+- **Baseline (1 Dec 2026, 4-core container, SwiftShader, Tekken 6 demo fight from a save state, 2x):** 22-24%
+  speed (13-14 fps) with either interpreter. The page thread gets only ~14 animation frames a second because
+  WebGL is drawn in software; the emulation thread needs 13.5 ms per frame (IR) and waits ~58 ms for the page.
+  1x resolution: 38% (22.6 fps). Skipping GPU readbacks or buffering 2 frames: no change. Measure with `--gpu`
+  on a real GPU before optimising rendering. See the plan: https://claude.ai/artifact/UjBPbwprYV2KnbqJEWA4Vi
 
 ## Playing
 
@@ -277,6 +290,7 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 
 ## Tools
 
+- `tools/core-bench.js <game.iso> --state 1 [--seconds 20] [--option k=v] [--profile] [--gpu]`: libretro runtime benchmark (see above).
 - `tools/copy-bench.js <game.iso> [runs] [url]`: times adding a game on Your games and checks the stored copy is byte-identical.
 - `tools/play-menu.js <game.iso> [outdir] [url]`: the in-game menu: save state, change a setting, load state, reload.
 - `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,
