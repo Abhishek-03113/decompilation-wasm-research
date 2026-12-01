@@ -119,7 +119,7 @@ static retro_proc_address_t hw_get_proc_address(const char *sym) {
 // Keys and values the page set, plus each option's default from the core's own definitions.
 
 #define MAX_OPTIONS 160
-struct option { char key[64]; char value[64]; char def[64]; bool from_page; };
+struct option { char key[64]; char value[64]; char def[64]; bool from_page; bool hidden; };
 static struct option g_options[MAX_OPTIONS];
 static int g_option_count = 0;
 static bool g_options_changed = false;
@@ -215,7 +215,13 @@ static bool environment(unsigned cmd, void *data) {
 		*(bool *)data = g_options_changed;
 		g_options_changed = false;
 		return true;
-	case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+	case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: {
+		// The core hides options that don't apply (Vulkan-only ones on GL, for example).
+		const struct retro_core_option_display *d = data;
+		struct option *o = d && d->key ? find_option(d->key, true) : NULL;
+		if (o) o->hidden = !d->visible;
+		return true;
+	}
 	case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
 	case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
 	case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
@@ -304,28 +310,85 @@ EMSCRIPTEN_KEEPALIVE void host_set_option(const char *key, const char *value) {
 	o->from_page = true;
 }
 
-// The core's settings as JSON for the page's settings screen (valid until the next call).
-static char g_options_json[96 * 1024];
+// The core's settings as JSON for the page's settings screen (valid until the next call):
+// [{key, label, info, category, default, value, hidden, values: [[value, label], ...]}, ...]
+static char g_options_json[160 * 1024];
+static int g_json_n;
+
+static void json_put(const char *fmt, const char *str) {
+	int cap = (int)sizeof(g_options_json);
+	if (g_json_n >= cap) return;
+	if (!str) { g_json_n += snprintf(g_options_json + g_json_n, cap - g_json_n, "%s", fmt); return; }
+	// fmt is literal text written before the string, which is written quoted and escaped.
+	g_json_n += snprintf(g_options_json + g_json_n, cap - g_json_n, "%s\"", fmt);
+	for (const char *c = str; *c && g_json_n < cap - 8; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (ch == '"' || ch == '\\') { g_options_json[g_json_n++] = '\\'; g_options_json[g_json_n++] = ch; }
+		else if (ch < 0x20) g_json_n += snprintf(g_options_json + g_json_n, cap - g_json_n, "\\u%04x", ch);
+		else g_options_json[g_json_n++] = ch;
+	}
+	if (g_json_n < cap - 1) g_options_json[g_json_n++] = '"';
+	g_options_json[g_json_n < cap ? g_json_n : cap - 1] = 0;
+}
+
 EMSCRIPTEN_KEEPALIVE const char *host_options_json(void) {
-	char *out = g_options_json;
-	int cap = (int)sizeof(g_options_json), n = 0;
-#define PUT(...) do { if (n < cap) n += snprintf(out + n, cap - n, __VA_ARGS__); } while (0)
-	PUT("[");
+	g_json_n = 0;
+	json_put("[", NULL);
 	bool first = true;
 	for (const struct retro_core_option_v2_definition *d = g_option_defs; d && d->key; d++) {
 		struct option *o = find_option(d->key, false);
-		PUT("%s{\"key\":\"%s\",\"label\":\"%s\",\"category\":\"%s\",\"default\":\"%s\",\"value\":\"%s\",\"values\":[",
-			first ? "" : ",", d->key, d->desc ? d->desc : d->key, d->category_key ? d->category_key : "",
-			d->default_value ? d->default_value : "", o ? o->value : "");
-		for (int i = 0; i < RETRO_NUM_CORE_OPTION_VALUES_MAX && d->values[i].value; i++)
-			PUT("%s[\"%s\",\"%s\"]", i ? "," : "", d->values[i].value, d->values[i].label ? d->values[i].label : d->values[i].value);
-		PUT("]}");
+		json_put(first ? "{\"key\":" : ",{\"key\":", d->key);
+		json_put(",\"label\":", d->desc_categorized ? d->desc_categorized : d->desc ? d->desc : d->key);
+		json_put(",\"info\":", d->info_categorized ? d->info_categorized : d->info ? d->info : "");
+		json_put(",\"category\":", d->category_key ? d->category_key : "");
+		json_put(",\"default\":", d->default_value ? d->default_value : "");
+		json_put(",\"value\":", o ? o->value : "");
+		json_put(o && o->hidden ? ",\"hidden\":true,\"values\":[" : ",\"hidden\":false,\"values\":[", NULL);
+		for (int i = 0; i < RETRO_NUM_CORE_OPTION_VALUES_MAX && d->values[i].value; i++) {
+			json_put(i ? ",[" : "[", d->values[i].value);
+			json_put(",", d->values[i].label ? d->values[i].label : d->values[i].value);
+			json_put("]", NULL);
+		}
+		json_put("]}", NULL);
 		first = false;
 	}
-	PUT("]");
-#undef PUT
-	return n < cap ? out : "[]";
+	json_put("]", NULL);
+	return g_json_n < (int)sizeof(g_options_json) - 1 ? g_options_json : "[]";
 }
+
+// ---- Save states -------------------------------------------------------------------------------
+// Called from the page between frames, on its main thread. retro_serialize_size() and
+// retro_serialize() park the emulation thread at a frame boundary first, replaying any GL work it
+// queued meanwhile, so they don't wait on the page.
+
+static uint8_t *g_state_buf = NULL;
+static size_t g_state_cap = 0;
+
+// Saves a state into a buffer the host owns; returns its size (0 on failure). host_state_buffer()
+// gives its address, valid until the next save.
+EMSCRIPTEN_KEEPALIVE size_t host_save_state(void) {
+	if (g_state != HOST_LOADED) return 0;
+	size_t size = retro_serialize_size();
+	if (!size) return 0;
+	if (size > g_state_cap) {
+		uint8_t *b = realloc(g_state_buf, size);
+		if (!b) return 0;
+		g_state_buf = b;
+		g_state_cap = size;
+	}
+	memset(g_state_buf, 0, size);   // the size is rounded up; zeros compress to nothing
+	return retro_serialize(g_state_buf, size) ? size : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE uint8_t *host_state_buffer(void) { return g_state_buf; }
+
+EMSCRIPTEN_KEEPALIVE int host_load_state(const void *data, size_t size) {
+	if (g_state != HOST_LOADED) return 0;
+	return retro_unserialize(data, size) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void *host_alloc(size_t size) { return malloc(size); }
+EMSCRIPTEN_KEEPALIVE void host_free(void *p) { free(p); }
 
 // Creates the WebGL2 context on #canvas and starts the game at `path` (a file under /opfs).
 // Returns 1 on success. The canvas's drawing buffer is set to the size the core renders at.

@@ -79,8 +79,20 @@ bun start            # http://localhost:8080/play.html
 - **Status (1 Dec 2026):** Tekken 6 copied in (816 MB, 6 s), boots in 1.5 s, and plays from the logo through
   the title screen to profile creation with keyboard input (`tools/play-upload.js`). Menus at 59 fps; 25-40 fps
   in 3D scenes on this GPU-less test machine (SwiftShader), like Classic. The 16:9 crop is on (960x540).
-- **Not yet:** settings screen, save states, controller remapping, touch controls, quitting to the list
-  without a reload. See the plan: https://claude.ai/artifact/UjBPbwprYV2KnbqJEWA4Vi
+- **In-game menu (`public/overlay.js`):** Esc, the HUD's Menu button or a gamepad's Home / PS button pauses the
+  game and opens Resume, Save state, Load state, Settings, Fullscreen and Quit. Arrow keys / D-pad move,
+  Enter / Cross picks, Esc / Circle goes back; left and right change a setting.
+  - **Save states:** 4 slots per game (by disc ID), the core's own `retro_serialize` data gzip-compressed in
+    OPFS `states/<DISC_ID>/<slot>.state.gz`, with the frame from when the menu opened (`.webp`) and the time.
+    The host saves between frames on the main thread; the core parks its emulation thread first, replaying
+    any GL work it queued, so nothing waits on the page.
+  - **Settings:** generated from the core's options (`host_options_json`: labels, help text, values,
+    categories Video / System / Input / Speed hacks; options the core hides, and networking and VR, are left
+    out). Changes apply on the next frame through `RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE` and are saved in
+    OPFS `options/global.json`; this page defaults to 2x rendering (960x544). The canvas follows the core's
+    output size.
+  - Tested with `tools/play-menu.js` (open, save slot 1, set 1x resolution, play on, load slot 1, reload).
+- **Not yet:** controller remapping, touch controls, per-game settings, quitting to the list without a reload. See the plan: https://claude.ai/artifact/UjBPbwprYV2KnbqJEWA4Vi
 
 ## Playing
 
@@ -259,6 +271,7 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 
 ## Tools
 
+- `tools/play-menu.js <game.iso> [outdir] [url]`: the in-game menu: save state, change a setting, load state, reload.
 - `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,
   boots it with the libretro core, presses keys on a schedule and saves screenshots with the stats.
 - `tools/server-sync.js <memstick-dir>`: first visit, repeat visit, then server-side delete and change; screenshots the game list.

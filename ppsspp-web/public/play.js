@@ -2,7 +2,8 @@
 // browser's Origin Private File System under uploads/ (outside memstick/, which the server library
 // page keeps in step with the server and prunes), listed with its title and art, and booted directly
 // with PPSSPP's libretro core (core/runtime.js). Saves go to memstick/PSP/SAVEDATA, shared with the
-// server library page.
+// server library page. In game, Esc or a gamepad's Home / PS button opens the menu (overlay.js):
+// save states, settings, fullscreen, quit.
 'use strict'
 
 const $ = (id) => document.getElementById(id)
@@ -154,7 +155,7 @@ async function showGames() {
     card.append(art, meta)
     box.appendChild(card)
 
-    const start = () => startGame(g.name, name.textContent)
+    const start = () => startGame({ fileName: g.name, title: name.textContent, discId: g.discId })
     art.addEventListener('click', start)
     play.addEventListener('click', start)
     let confirming = false
@@ -168,6 +169,7 @@ async function showGames() {
     // Title, disc ID and art from the disc itself (psp-meta.js).
     gameInfo(g.file, g.name).then(({ sfo = {}, icon, pic }) => {
       if (sfo.TITLE) { name.textContent = sfo.TITLE.trim(); art.setAttribute('aria-label', 'Play ' + name.textContent) }
+      if (sfo.DISC_ID) g.discId = sfo.DISC_ID
       if (sfo.DISC_ID) sub.textContent = sfo.DISC_ID.replace(/^([A-Z]{4})(\d+)$/, '$1-$2') + ' · ' + formatSize(g.file.size)
       const hasPic = pic && pic.size > 0
       if (hasPic) art.style.backgroundImage = `url(${URL.createObjectURL(pic)})`
@@ -184,6 +186,7 @@ async function showGames() {
 // ---- Playing ---------------------------------------------------------------------------------
 
 let core = null
+let menu = null
 let started = false
 
 function toast(text) {
@@ -194,7 +197,8 @@ function toast(text) {
   toast.timer = setTimeout(() => { t.hidden = true }, 2500)
 }
 
-async function startGame(fileName, title) {
+async function startGame(game) {
+  const { fileName, title } = game
   if (started) return
   started = true
   $('launcher').hidden = true
@@ -204,10 +208,14 @@ async function startGame(fileName, title) {
   try {
     log('Loading the core…')
     core = await PSPCore.create({ canvas: $('canvas'), log })
+    window.ppssppCore = core   // for debugging and tools/play-menu.js
     await core.mountStorage()
-    core.setOption('ppsspp_internal_resolution', '960x544')
+    menu = new GameMenu({ core, game, root: $('menu'), toast, log, onQuit: () => location.reload() })
+    await menu.applySavedSettings()
     core.bindKeyboard()
     core.on('message', toast)
+    core.on('menu', () => menu.show())
+    core.on('resize', () => $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4)))
     core.on('shutdown', () => { log('The game stopped.'); location.reload() })
     await core.load('/opfs/' + UPLOADS + '/' + fileName)
     $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4))
@@ -238,12 +246,6 @@ function startHud() {
   }, 500)
 }
 
-function togglePause() {
-  if (!core) return
-  if (core.running) { core.stop(); $('pause').textContent = 'Resume'; toast('Paused') }
-  else { core.resume(); $('pause').textContent = 'Pause'; $('canvas').focus() }
-}
-
 // ---- Wiring ----------------------------------------------------------------------------------
 
 $('choose').addEventListener('click', () => $('file').click())
@@ -257,12 +259,12 @@ drop.addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0]
   if (f) addFile(f)
 })
-$('pause').addEventListener('click', togglePause)
+$('menu-btn').addEventListener('click', () => menu && menu.show())
 $('fs').addEventListener('click', () => { $('stage').requestFullscreen?.().catch(() => {}) })
 $('quit').addEventListener('click', () => location.reload())
 addEventListener('keydown', (e) => {
   if (!started) return
-  if (e.code === 'Escape') { togglePause(); e.preventDefault() }
+  if (e.code === 'Escape' && menu && !menu.open && core.running) { menu.show(); e.preventDefault() }
   if (e.code === 'F2') { $('stats').hidden = !$('stats').hidden; e.preventDefault() }
 })
 

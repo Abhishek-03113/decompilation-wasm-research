@@ -60,6 +60,8 @@ class PSPCore {
     this.listeners = {}
     this.lastMessage = 0
     this.statsBase = null
+    this.snapshotWaiters = []
+    this.menuHeld = false
   }
 
   on(name, fn) { (this.listeners[name] ||= []).push(fn) }
@@ -148,12 +150,16 @@ class PSPCore {
       if (stick) input[stick[0]] = stick[1] * 32767
     }
     const pads = navigator.getGamepads ? navigator.getGamepads() : []
+    let menu = false
     for (const pad of pads) {
       if (!pad || pad.mapping !== 'standard') continue
+      if (pad.buttons[16] && pad.buttons[16].pressed) menu = true   // Home / PS button: the page's menu
       pad.buttons.forEach((b, i) => { if (b.pressed && STANDARD_PAD[i] !== undefined) input[STANDARD_PAD[i]] = 1 })
       const axis = (v) => (Math.abs(v) < 0.15 ? 0 : Math.round(Math.max(-1, Math.min(1, v)) * 32767))
       for (let a = 0; a < 4 && a < pad.axes.length; a++) if (axis(pad.axes[a])) input[16 + a] = axis(pad.axes[a])
     }
+    if (menu && !this.menuHeld) this.emit('menu')
+    this.menuHeld = menu
   }
 
   // ---- Frame loop ---------------------------------------------------------------------------
@@ -170,7 +176,16 @@ class PSPCore {
       if (now + 2 < next) return
       next = Math.max(next + frameMs, now - frameMs)
       this.pollInput()
+      // Keep the drawing buffer at the size the core renders (it changes with the resolution setting).
+      const w = this.M._host_width(), h = this.M._host_height()
+      if (w && h && (this.canvas.width !== w || this.canvas.height !== h)) { this.canvas.width = w; this.canvas.height = h; this.emit('resize', { w, h }) }
+      const presented = this.M._host_frames_presented()
       this.M._host_run()
+      // A WebGL canvas can only be read in the same task that drew it: take requested snapshots now.
+      if (this.snapshotWaiters.length && this.M._host_frames_presented() !== presented) {
+        const waiters = this.snapshotWaiters.splice(0)
+        this.canvas.toBlob((blob) => { for (const w of waiters) w(blob) }, 'image/webp', 0.85)
+      }
       const serial = this.M._host_message_serial()
       if (serial !== this.lastMessage) { this.lastMessage = serial; this.emit('message', this.M.UTF8ToString(this.M._host_message())) }
       if (this.M._host_state() === 2) { this.stop(); this.emit('shutdown') }
@@ -185,8 +200,39 @@ class PSPCore {
   }
 
   resume() {
+    this.keyState.clear()
+    this.menuHeld = true   // the button that closed the menu may still be down
     if (this.audio) this.audio.ctx.resume().catch(() => {})
     this.start()
+  }
+
+  // A picture of the next frame the core draws (a Blob), or null if the game isn't running.
+  snapshot(timeoutMs = 1000) {
+    if (!this.running) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      const done = (b) => { clearTimeout(timer); resolve(b) }
+      const timer = setTimeout(() => { this.snapshotWaiters = this.snapshotWaiters.filter((w) => w !== done); resolve(null) }, timeoutMs)
+      this.snapshotWaiters.push(done)
+    })
+  }
+
+  // Save states: the core's own serialized state (retro_serialize). Call between frames.
+  saveState() {
+    const size = this.M._host_save_state()
+    if (!size) throw new Error('The core could not save a state yet. Try again once the game is running.')
+    const ptr = this.M._host_state_buffer()
+    return this.M.HEAPU8.slice(ptr, ptr + size)   // a copy outside the shared memory
+  }
+
+  loadState(bytes) {
+    const ptr = this.M._host_alloc(bytes.byteLength)
+    if (!ptr) throw new Error('Not enough memory to load the state')
+    try {
+      this.M.HEAPU8.set(bytes, ptr)
+      if (!this.M._host_load_state(ptr, bytes.byteLength)) throw new Error('The core did not accept this state (saved by another version, or damaged).')
+    } finally {
+      this.M._host_free(ptr)
+    }
   }
 
   // Frames per second the core presented and the loop ran, since the last call.

@@ -102,8 +102,49 @@
   #hud .btn.primary { background: var(--ink-button); color: var(--paper); }
   #stats { position: fixed; top: 10px; left: 10px; z-index: 2; margin: 0; padding: 8px 10px; border-radius: var(--radius-button);
     background: rgba(8, 12, 16, .78); color: #d8e4ee; font: 12px/1.45 var(--mono); white-space: pre; pointer-events: none; }
-  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2; background: rgba(255,255,253,.94); color: var(--ink-title);
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; background: rgba(255,255,253,.94); color: var(--ink-title);
     padding: 8px 14px; border-radius: var(--radius-pill); box-shadow: var(--shadow-float); font-size: 13px; }
+  /* In-game menu (overlay.js): a paper panel over the paused frame */
+  #menu { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 16px;
+    background: rgba(15, 16, 13, .55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .menu-panel { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--ground); border-radius: 18px;
+    box-shadow: 0 24px 48px -12px rgba(0,0,0,.35); padding: 22px; display: grid; gap: 16px; }
+  .menu-head { display: grid; gap: 2px; }
+  .menu-eyebrow { font: 500 12px/16px var(--sans); color: var(--ink-muted); letter-spacing: .02em; }
+  .menu-panel h2 { font-size: 32px; line-height: 36px; }
+  .menu-list { display: grid; gap: 4px; }
+  .menu-item { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer;
+    padding: 11px 14px; border-radius: 10px; background: var(--card); color: var(--ink-title); font: 500 14px/20px var(--sans); }
+  .menu-item:hover { background: #e7e7e7; }
+  .menu-item:focus-visible, .menu-item:focus { outline: none; background: var(--ink-button); color: var(--paper); }
+  .menu-hint { font: 500 11px/14px var(--sans); color: inherit; opacity: .6; }
+  .menu-foot { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
+  .menu-error { color: var(--bad); }
+  .slot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .slot { all: unset; box-sizing: border-box; cursor: pointer; background: var(--card); border-radius: 12px; padding: 5px 5px 0; display: grid; min-width: 0; }
+  .slot:focus { outline: 2px solid var(--ink-button); outline-offset: 2px; }
+  .slot:disabled { cursor: default; opacity: .5; }
+  .slot-pic { aspect-ratio: 16 / 9; border-radius: 8px; background: var(--tile) center / cover no-repeat; display: grid; place-items: center; }
+  .slot-empty { font: 500 18px/1 var(--serif); color: var(--ink-faint); }
+  .slot-label { display: grid; padding: 7px 6px 9px; }
+  .slot-label b { font: 500 13px/18px var(--sans); color: var(--ink-title); }
+  .slot-label small { font-size: 12px; line-height: 17px; color: var(--ink-muted); }
+  .menu-tabs { display: flex; gap: 4px; background: var(--tile); border-radius: 999px; padding: 3px; flex-wrap: wrap; }
+  .menu-tab { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 999px; font: 500 12px/18px var(--sans); color: var(--ink-nav); }
+  .menu-tab[aria-selected="true"] { background: var(--paper); color: var(--ink-title); box-shadow: var(--shadow-tab); }
+  .menu-tab:focus { outline: 2px solid var(--ink-button); outline-offset: 1px; }
+  .opt-list { display: grid; gap: 4px; }
+  .opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; background: var(--card); border-radius: 10px; padding: 9px 10px 9px 14px; }
+  .opt-text { display: grid; min-width: 0; }
+  .opt-text b { font: 500 13px/18px var(--sans); color: var(--ink-title); }
+  .opt-text small { font-size: 11.5px; line-height: 16px; color: var(--ink-muted); }
+  .opt-value { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-width: 150px; justify-content: space-between;
+    background: var(--paper); border-radius: 8px; padding: 6px 8px; box-shadow: var(--shadow-tab); font: 500 12px/18px var(--sans); color: var(--ink-title); }
+  .opt-value.changed .opt-current { color: var(--blue); }
+  .opt-value:focus { outline: 2px solid var(--ink-button); outline-offset: 1px; }
+  .opt-arrow { color: var(--ink-faint); }
+  .menu-actions { display: flex; justify-content: flex-end; }
+  @media (max-width: 480px) { .slot-grid { grid-template-columns: 1fr; } .opt { grid-template-columns: 1fr; } }
   #booting { position: fixed; inset: 0; display: grid; place-items: center; color: #9a9a9a; font: 500 20px/1.2 var(--serif); pointer-events: none; }
 </style>
 </head>
@@ -144,9 +185,9 @@
         <dt><kbd>Z</kbd> <kbd>X</kbd> <kbd>A</kbd> <kbd>S</kbd></dt><dd>Cross, Circle, Square, Triangle</dd>
         <dt><kbd>Q</kbd> <kbd>W</kbd></dt><dd>L, R</dd>
         <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Start, Select</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Pause, or resume</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Menu: save and load states, settings, quit</dd>
         <dt><kbd>F2</kbd></dt><dd>Speed stats</dd>
-        <dt>Gamepad</dt><dd>DualShock, DualSense or Xbox layout in Chrome or Edge; press a button once after connecting.</dd>
+        <dt>Gamepad</dt><dd>DualShock, DualSense or Xbox layout in Chrome or Edge; press a button once after connecting. Home / PS opens the menu.</dd>
       </dl>
     </section>
   </main>
@@ -164,18 +205,20 @@
 
 <div id="stage">
   <div id="hud">
-    <button id="pause" class="btn" type="button">Pause</button>
+    <button id="menu-btn" class="btn" type="button">Menu</button>
     <button id="fs" class="btn" type="button">Fullscreen</button>
     <button id="quit" class="btn primary" type="button">Your games</button>
   </div>
   <div id="booting">Starting…</div>
   <pre id="stats" aria-live="off" hidden></pre>
   <div id="toast" hidden></div>
+  <div id="menu" hidden></div>
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 </div>
 
 <script src="psp-meta.js"></script>
 <script src="core/runtime.js"></script>
+<script src="overlay.js"></script>
 <script src="play.js"></script>
 </body>
 </html>
