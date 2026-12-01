@@ -62,6 +62,9 @@ class PSPCore {
     this.statsBase = null
     this.snapshotWaiters = []
     this.menuHeld = false
+    this.firstFrameAt = 0     // performance.now() when the core first presented a frame
+    this.firstPictureAt = 0   // ... and when that frame first had something other than black
+    this.fastBoot = true      // fast-forward the black frames at the start of a game (see start())
   }
 
   on(name, fn) { (this.listeners[name] ||= []).push(fn) }
@@ -168,6 +171,7 @@ class PSPCore {
   start() {
     if (this.running) return
     this.running = true
+    if (!this.startedAt) this.startedAt = performance.now()
     const frameMs = 1000 / this.M._host_fps()
     let next = performance.now()
     const tick = (now) => {
@@ -181,6 +185,18 @@ class PSPCore {
       if (w && h && (this.canvas.width !== w || this.canvas.height !== h)) { this.canvas.width = w; this.canvas.height = h; this.emit('resize', { w, h }) }
       const presented = this.M._host_frames_presented()
       this.M._host_run()
+      // Fast boot: games start with seconds of black frames while they load and set up. Until the
+      // first real picture (at most 15 s), run extra frames within ~8 ms of this animation frame, like
+      // PPSSPP's fast-forward: the game's own clock is emulated, so it just gets there sooner.
+      if (this.fastBoot && !this.firstPictureAt && now - this.startedAt < 15000) {
+        for (let i = 0; i < 8 && performance.now() - now < 8; i++) {
+          const before = this.M._host_frames_presented()
+          this.M._host_run()
+          if (this.M._host_frames_presented() !== before) this.checkFirstFrames()
+          if (this.firstPictureAt) break
+        }
+      }
+      if (this.M._host_frames_presented() !== presented) this.checkFirstFrames()
       // A WebGL canvas can only be read in the same task that drew it: take requested snapshots now.
       if (this.snapshotWaiters.length && this.M._host_frames_presented() !== presented) {
         const waiters = this.snapshotWaiters.splice(0)
@@ -204,6 +220,21 @@ class PSPCore {
     this.menuHeld = true   // the button that closed the menu may still be down
     if (this.audio) this.audio.ctx.resume().catch(() => {})
     this.start()
+  }
+
+  // Startup timing: the first frame, and the first frame that isn't all black (games start on black
+  // screens of their own). Reads 5 pixels per new frame until then; nothing afterwards.
+  checkFirstFrames() {
+    if (this.firstPictureAt) return
+    const now = performance.now()
+    if (!this.firstFrameAt) { this.firstFrameAt = now; this.emit('firstframe', now) }
+    const gl = this.canvas.getContext('webgl2')
+    if (!gl) return
+    const px = new Uint8Array(4), w = this.canvas.width, h = this.canvas.height
+    for (const [x, y] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+      gl.readPixels(Math.floor(w * x), Math.floor(h * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+      if (px[0] > 8 || px[1] > 8 || px[2] > 8) { this.firstPictureAt = now; this.emit('firstpicture', now); return }
+    }
   }
 
   // A picture of the next frame the core draws (a Blob), or null if the game isn't running.
