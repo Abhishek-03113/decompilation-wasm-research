@@ -2,7 +2,8 @@
 // browser's Origin Private File System under uploads/ (outside memstick/, which the server library
 // page keeps in step with the server and prunes), listed with its title and art, and booted directly
 // with PPSSPP's libretro core (core/runtime.js). Saves go to memstick/PSP/SAVEDATA, shared with the
-// server library page.
+// server library page. In game, Esc or a gamepad's Home / PS button opens the menu (overlay.js):
+// save states, settings, fullscreen, quit.
 'use strict'
 
 const $ = (id) => document.getElementById(id)
@@ -77,32 +78,24 @@ async function addFile(file) {
       throw new Error(`Not enough browser storage: ${formatSize(file.size)} needed, ${formatSize(est.quota - est.usage)} free.`)
     }
     const dir = await uploadsDir()
-    const handle = await dir.getFileHandle(name, { create: true })
-    const writable = await handle.createWritable()
-    const reader = file.stream().getReader()
-    let done = 0, last = 0
+    const t0 = performance.now()
+    let shown = 0
+    const progress = (done) => {
+      if (performance.now() - shown < 100 && done < file.size) return
+      shown = performance.now()
+      fill.style.width = (done / file.size * 100).toFixed(1) + '%'
+      $('drop-note').textContent = `Copying ${file.name}: ${formatSize(done)} of ${formatSize(file.size)}`
+    }
+    let workers
     try {
-      for (;;) {
-        const { value, done: end } = await reader.read()
-        if (end) break
-        await writable.write(value)
-        done += value.byteLength
-        if (performance.now() - last > 100) {
-          last = performance.now()
-          fill.style.width = (done / file.size * 100).toFixed(1) + '%'
-          $('drop-note').textContent = `Copying ${file.name}: ${formatSize(done)} of ${formatSize(file.size)}`
-        }
-      }
-      fill.style.width = '100%'
-      $('drop-note').textContent = 'Saving…'
-      await writable.close()
+      workers = await copyParallel(file, name, progress)
     } catch (e) {
-      await writable.abort().catch(() => {})
       await dir.removeEntry(name).catch(() => {})
       throw e
     }
+    const secs = (performance.now() - t0) / 1000
+    log(`Copied ${file.name} (${formatSize(file.size)}) in ${secs.toFixed(1)} s with ${workers} worker${workers === 1 ? '' : 's'}`)
     $('drop-note').textContent = `Added ${name} (${formatSize(file.size)}).`
-    log(`Copied ${file.name} into browser storage as ${UPLOADS}/${name}`)
     await showGames()
   } catch (e) {
     $('drop-note').textContent = 'Could not add the game: ' + e.message
@@ -112,6 +105,55 @@ async function addFile(file) {
     $('choose').disabled = false
     bar.hidden = true
     fill.style.width = '0'
+  }
+}
+
+// Copies `file` into OPFS uploads/<name> with several workers (copy-worker.js), each reading its own
+// 8 MB pieces of the file and writing them at the same offsets through its own sync access handle.
+// Reading the chosen file and writing to storage then overlap across threads instead of running one
+// chunk at a time on the page. Needs "readwrite-unsafe" sync handles (Chrome and Edge 121+) for more
+// than one writer; otherwise one worker copies everything. Returns the number of workers used.
+const COPY_PIECE = 8 << 20
+
+async function copyParallel(file, name, progress) {
+  // ?copyworkers=N overrides the count, for measuring (1 = the single-worker fallback).
+  const asked = parseInt(new URLSearchParams(location.search).get('copyworkers'), 10)
+  const want = Math.max(1, Math.min(asked > 0 ? Math.min(asked, 8) : Math.min(4, navigator.hardwareConcurrency || 4), Math.ceil(file.size / COPY_PIECE)))
+  const workers = []
+  const call = (w, msg) => new Promise((resolve, reject) => {
+    w.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data))
+    w.onerror = (e) => reject(new Error(e.message || 'copy worker failed'))
+    w.postMessage(msg)
+  })
+  try {
+    // The first worker creates the file at its full size; the others then open it alongside.
+    const first = new Worker('copy-worker.js')
+    workers.push(first)
+    const r = await call(first, { open: { file, name, dir: [UPLOADS], size: file.size, unsafe: want > 1 } })
+    if (r.unsafe) {
+      for (let i = 1; i < want; i++) {
+        const w = new Worker('copy-worker.js')
+        try { if ((await call(w, { open: { file, name, dir: [UPLOADS], unsafe: true } })).unsafe) { workers.push(w); continue } } catch {}
+        w.terminate()
+        break
+      }
+    }
+    let next = 0, done = 0
+    const lane = async (w) => {
+      while (next < file.size) {
+        const start = next
+        next = Math.min(file.size, start + COPY_PIECE)
+        done += (await call(w, { range: [start, next] })).copied
+        progress(done)
+      }
+    }
+    await Promise.all(workers.map(lane))
+    progress(file.size)
+    $('drop-note').textContent = 'Saving…'
+    for (const w of workers) await call(w, { close: true })
+    return workers.length
+  } finally {
+    for (const w of workers) w.terminate()
   }
 }
 
@@ -154,7 +196,7 @@ async function showGames() {
     card.append(art, meta)
     box.appendChild(card)
 
-    const start = () => startGame(g.name, name.textContent)
+    const start = () => startGame({ fileName: g.name, title: name.textContent, discId: g.discId })
     art.addEventListener('click', start)
     play.addEventListener('click', start)
     let confirming = false
@@ -168,6 +210,7 @@ async function showGames() {
     // Title, disc ID and art from the disc itself (psp-meta.js).
     gameInfo(g.file, g.name).then(({ sfo = {}, icon, pic }) => {
       if (sfo.TITLE) { name.textContent = sfo.TITLE.trim(); art.setAttribute('aria-label', 'Play ' + name.textContent) }
+      if (sfo.DISC_ID) g.discId = sfo.DISC_ID
       if (sfo.DISC_ID) sub.textContent = sfo.DISC_ID.replace(/^([A-Z]{4})(\d+)$/, '$1-$2') + ' · ' + formatSize(g.file.size)
       const hasPic = pic && pic.size > 0
       if (hasPic) art.style.backgroundImage = `url(${URL.createObjectURL(pic)})`
@@ -184,6 +227,7 @@ async function showGames() {
 // ---- Playing ---------------------------------------------------------------------------------
 
 let core = null
+let menu = null
 let started = false
 
 function toast(text) {
@@ -194,7 +238,8 @@ function toast(text) {
   toast.timer = setTimeout(() => { t.hidden = true }, 2500)
 }
 
-async function startGame(fileName, title) {
+async function startGame(game) {
+  const { fileName, title } = game
   if (started) return
   started = true
   $('launcher').hidden = true
@@ -204,10 +249,14 @@ async function startGame(fileName, title) {
   try {
     log('Loading the core…')
     core = await PSPCore.create({ canvas: $('canvas'), log })
+    window.ppssppCore = core   // for debugging and tools/play-menu.js
     await core.mountStorage()
-    core.setOption('ppsspp_internal_resolution', '960x544')
+    menu = new GameMenu({ core, game, root: $('menu'), toast, log, onQuit: () => location.reload() })
+    await menu.applySavedSettings()
     core.bindKeyboard()
     core.on('message', toast)
+    core.on('menu', () => menu.show())
+    core.on('resize', () => $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4)))
     core.on('shutdown', () => { log('The game stopped.'); location.reload() })
     await core.load('/opfs/' + UPLOADS + '/' + fileName)
     $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4))
@@ -238,12 +287,6 @@ function startHud() {
   }, 500)
 }
 
-function togglePause() {
-  if (!core) return
-  if (core.running) { core.stop(); $('pause').textContent = 'Resume'; toast('Paused') }
-  else { core.resume(); $('pause').textContent = 'Pause'; $('canvas').focus() }
-}
-
 // ---- Wiring ----------------------------------------------------------------------------------
 
 $('choose').addEventListener('click', () => $('file').click())
@@ -257,12 +300,12 @@ drop.addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0]
   if (f) addFile(f)
 })
-$('pause').addEventListener('click', togglePause)
+$('menu-btn').addEventListener('click', () => menu && menu.show())
 $('fs').addEventListener('click', () => { $('stage').requestFullscreen?.().catch(() => {}) })
 $('quit').addEventListener('click', () => location.reload())
 addEventListener('keydown', (e) => {
   if (!started) return
-  if (e.code === 'Escape') { togglePause(); e.preventDefault() }
+  if (e.code === 'Escape' && menu && !menu.open && core.running) { menu.show(); e.preventDefault() }
   if (e.code === 'F2') { $('stats').hidden = !$('stats').hidden; e.preventDefault() }
 })
 
