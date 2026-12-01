@@ -99,6 +99,13 @@ bun start            # http://localhost:8080/play.html
     output size.
   - Tested with `tools/play-menu.js` (open, save slot 1, set 1x resolution, play on, load slot 1, reload).
 - **Not yet:** controller remapping, touch controls, per-game settings, quitting to the list without a reload.
+- **Startup:** the emulator (29 MB) preloads in the background as soon as the game list is up, so Play only
+  boots the game: click to first frame ~0.1-0.15 s locally (was ~0.35 s; ~1.1-1.4 s on production before).
+  The game's cover art stays up, dimmed, until the game's first non-black frame, instead of a black screen.
+  Games open with black frames of their own (Tekken 6: 68 frames, ~1.1 s at 60 fps; native PPSSPP shows them
+  too); extra frames are run per animation frame until the first picture ("fast boot"), which only helps
+  where the page itself isn't the limit (here 1.8 -> 1.6 s). `tools/start-bench.js` times every step, cold
+  and warm, and the page logs "Started in ... ms" with the same breakdown.
 - **CPU core:** upstream's libretro code forces PPSSPP's plain interpreter under Emscripten; the patch uses the
   IR interpreter instead (what Classic uses). Tekken 6 fight, emulation work per frame 23 ms -> 13.5 ms.
 - **Benchmark (`tools/core-bench.js`):** boots the game, loads a save-state slot (`--state 1`) so every run is
@@ -291,6 +298,7 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 ## Tools
 
 - `tools/core-bench.js <game.iso> --state 1 [--seconds 20] [--option k=v] [--profile] [--gpu]`: libretro runtime benchmark (see above).
+- `tools/start-bench.js <game.iso> [rounds] [url] [delay ms]`: click-to-first-picture timing, cold and warm cache.
 - `tools/copy-bench.js <game.iso> [runs] [url]`: times adding a game on Your games and checks the stored copy is byte-identical.
 - `tools/play-menu.js <game.iso> [outdir] [url]`: the in-game menu: save state, change a setting, load state, reload.
 - `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,

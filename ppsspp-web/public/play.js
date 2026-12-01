@@ -196,7 +196,7 @@ async function showGames() {
     card.append(art, meta)
     box.appendChild(card)
 
-    const start = () => startGame({ fileName: g.name, title: name.textContent, discId: g.discId })
+    const start = () => startGame({ fileName: g.name, title: name.textContent, discId: g.discId, cover: g.cover })
     art.addEventListener('click', start)
     play.addEventListener('click', start)
     let confirming = false
@@ -213,7 +213,7 @@ async function showGames() {
       if (sfo.DISC_ID) g.discId = sfo.DISC_ID
       if (sfo.DISC_ID) sub.textContent = sfo.DISC_ID.replace(/^([A-Z]{4})(\d+)$/, '$1-$2') + ' · ' + formatSize(g.file.size)
       const hasPic = pic && pic.size > 0
-      if (hasPic) art.style.backgroundImage = `url(${URL.createObjectURL(pic)})`
+      if (hasPic) { g.cover = URL.createObjectURL(pic); art.style.backgroundImage = `url(${g.cover})` }
       if (icon && icon.size > 0) {
         const i = el('span', 'icon' + (hasPic ? '' : ' alone'))
         i.style.backgroundImage = `url(${URL.createObjectURL(icon)})`
@@ -230,6 +230,23 @@ let core = null
 let menu = null
 let started = false
 
+// The emulator (29 MB: ppsspp-core.wasm and its assets) starts loading as soon as the game list is
+// up, so clicking Play only has to boot the game. Native PPSSPP is already running when you pick a
+// game; this is the browser equivalent.
+let coreReady = null
+function preloadCore() {
+  if (coreReady) return coreReady
+  coreReady = (async () => {
+    const t0 = performance.now()
+    const c = await PSPCore.create({ canvas: $('canvas'), log })
+    await c.mountStorage()
+    log(`Emulator loaded in the background in ${Math.round(performance.now() - t0)} ms`)
+    return c
+  })()
+  coreReady.catch((e) => { log('Preloading the emulator failed: ' + e.message); coreReady = null })
+  return coreReady
+}
+
 function toast(text) {
   const t = $('toast')
   t.textContent = text
@@ -244,13 +261,22 @@ async function startGame(game) {
   started = true
   $('launcher').hidden = true
   $('stage').classList.add('on')
-  $('booting').hidden = false
-  $('booting').textContent = 'Starting ' + title + '…'
+  // The game's cover art stays up until its first real picture, instead of a black screen.
+  const boot = $('booting')
+  boot.hidden = false
+  boot.textContent = ''
+  boot.style.backgroundImage = game.cover ? `url(${game.cover})` : ''
+  boot.append(Object.assign(document.createElement('span'), { textContent: 'Starting ' + title + '…' }))
+  // Startup timing, logged and kept in window.ppssppStartup (tools/start-bench.js reads it).
+  const t = { click: performance.now() }
+  window.ppssppStartup = t
   try {
     log('Loading the core…')
-    core = await PSPCore.create({ canvas: $('canvas'), log })
+    t.preloaded = !!coreReady
+    core = await preloadCore()
+    t.core = performance.now()
     window.ppssppCore = core   // for debugging and tools/play-menu.js
-    await core.mountStorage()
+    t.storage = performance.now()   // mounted during the preload
     menu = new GameMenu({ core, game, root: $('menu'), toast, log, onQuit: () => location.reload() })
     await menu.applySavedSettings()
     core.bindKeyboard()
@@ -258,7 +284,17 @@ async function startGame(game) {
     core.on('menu', () => menu.show())
     core.on('resize', () => $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4)))
     core.on('shutdown', () => { log('The game stopped.'); location.reload() })
+    core.on('firstframe', (at) => { t.firstFrame = at })
+    core.on('firstpicture', (at) => {
+      t.firstPicture = at
+      boot.classList.add('done')
+      setTimeout(() => { boot.hidden = true }, 250)
+      const ms = (a, b) => Math.round(t[b] - t[a])
+      log(`Started in ${ms('click', 'firstPicture')} ms: core ${ms('click', 'core')}, storage ${ms('core', 'storage')}, ` +
+        `load ${ms('storage', 'loaded')}, first frame ${ms('loaded', 'firstFrame')}, first picture ${ms('firstFrame', 'firstPicture')}`)
+    })
     await core.load('/opfs/' + UPLOADS + '/' + fileName)
+    t.loaded = performance.now()
     $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4))
     core.start()
     $('canvas').focus()
@@ -280,7 +316,7 @@ function startHud() {
   setInterval(() => {
     const s = core.stats()
     if (s.fps > 1) shown++
-    if (shown > 0) $('booting').hidden = true
+    if (shown > 0 && core.firstPictureAt === 0 && performance.now() - core.startedAt > 15000) $('booting').hidden = true   // never stuck
     stats.textContent = `Game: ${s.fps.toFixed(0)} fps (loop ${s.runs.toFixed(0)} Hz) · ${s.size[0]}x${s.size[1]}` +
       (s.audio ? `\nAudio: ${s.audio.ms.toFixed(0)} ms buffered · ${s.audio.underruns} silent frames` : '')
     stage.classList.toggle('chrome', !core.running || performance.now() - moved < 2500)
@@ -309,4 +345,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'F2') { $('stats').hidden = !$('stats').hidden; e.preventDefault() }
 })
 
-if (checkBrowser()) showGames().catch((e) => log('Could not list games: ' + e.message))
+if (checkBrowser()) {
+  showGames().catch((e) => log('Could not list games: ' + e.message))
+    .then(() => { if (document.querySelector('.game')) (window.requestIdleCallback || setTimeout)(() => preloadCore()) })
+}

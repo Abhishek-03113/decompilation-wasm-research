@@ -145,7 +145,14 @@
   .opt-arrow { color: var(--ink-faint); }
   .menu-actions { display: flex; justify-content: flex-end; }
   @media (max-width: 480px) { .slot-grid { grid-template-columns: 1fr; } .opt { grid-template-columns: 1fr; } }
-  #booting { position: fixed; inset: 0; display: grid; place-items: center; color: #9a9a9a; font: 500 20px/1.2 var(--serif); pointer-events: none; }
+  /* Startup: the game's cover art (PIC1) dimmed, with "Starting …", until the game's first picture. */
+  #booting { position: fixed; inset: 0; display: grid; place-items: end center; padding-bottom: 12vh; color: #f2f1ec; font: 500 22px/1.2 var(--serif);
+    pointer-events: none; background: #000 center / cover no-repeat; transition: opacity .25s ease; z-index: 1; }
+  #booting::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.65)); }
+  #booting span { position: relative; text-shadow: 0 1px 8px rgba(0,0,0,.6); animation: pulse 1.6s ease-in-out infinite; }
+  #booting.done { opacity: 0; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { #booting span { animation: none; } #booting { transition: none; } }
 </style>
 </head>
 <body>
