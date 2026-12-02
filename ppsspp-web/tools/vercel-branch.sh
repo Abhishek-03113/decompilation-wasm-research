@@ -23,7 +23,7 @@ fi
 git rm -rq --cached . 2>/dev/null || true
 find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 
-cp "$HERE"/public/*.html "$HERE"/public/*.js .
+cp "$HERE"/public/*.html "$HERE"/public/*.js "$HERE"/public/*.css .
 mkdir -p build memstick
 cp "$HERE"/public/build/PPSSPPSDL.js "$HERE"/public/build/PPSSPPSDL.wasm "$HERE"/public/build/PPSSPPSDL.data build/
 # The libretro core and its runtime, for play.html (sh build.sh core).
