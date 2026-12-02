@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="touch-controls.css">
 <style>
   /* Tokens from the Resurf design system (light only). */
   :root {
@@ -121,7 +122,7 @@
     background: var(--card); border-radius: var(--radius-button); padding: 10px; margin-top: 10px; }
 
   /* Game stage: straight into the game */
-  #stage { position: fixed; inset: 0; background: #000; display: none; }
+  #stage { position: fixed; inset: 0; background: #000; display: none; touch-action: none; }
   #stage.on { display: block; }
   #canvas { width: 100%; height: 100%; display: block; }
   #hud { position: fixed; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; opacity: 0; transition: opacity .25s ease; }
@@ -213,6 +214,7 @@
 
 <div id="stage">
   <div id="hud">
+    <button id="touch-edit" class="btn" type="button">Touch controls</button>
     <button id="copy-stats" class="btn" type="button">Copy stats</button>
     <button id="fs" class="btn" type="button">Fullscreen</button>
     <button id="reload" class="btn primary" type="button">Library</button>
@@ -220,9 +222,11 @@
   <div id="booting">Starting…</div>
   <pre id="stats" aria-live="off" hidden></pre>
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="touch" hidden></div>
 </div>
 
 <script src="psp-meta.js"></script>
+<script src="touch-controls.js"></script>
 <script src="ppsspp-web.js"></script>
 </body>
 </html>

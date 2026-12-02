@@ -228,6 +228,7 @@ async function showGames() {
 
 let core = null
 let menu = null
+let touch = null
 let started = false
 
 // The emulator (29 MB: ppsspp-core.wasm and its assets) starts loading as soon as the game list is
@@ -262,6 +263,8 @@ async function startGame(game) {
   $('launcher').hidden = true
   $('stage').classList.add('on')
   // The game's cover art stays up until its first real picture, instead of a black screen.
+  // On phones and tablets, go fullscreen (this runs inside the Play tap, which browsers require).
+  if (TouchControls.isTouchDevice() && $('stage').requestFullscreen) $('stage').requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
   const boot = $('booting')
   boot.hidden = false
   boot.textContent = ''
@@ -277,7 +280,12 @@ async function startGame(game) {
     t.core = performance.now()
     window.ppssppCore = core   // for debugging and tools/play-menu.js
     t.storage = performance.now()   // mounted during the preload
-    menu = new GameMenu({ core, game, root: $('menu'), toast, log, onQuit: () => location.reload() })
+    touch = new TouchControls({ root: $('touch'), onChange: (s) => core.setTouch(s), onMenu: () => menu.show(),
+      onEditChange: (editing) => { if (editing) core.stop(); else if (!menu.open) core.resume() } })
+    window.ppssppTouch = touch   // for tools/touch-test.js
+    menu = new GameMenu({ core, game, root: $('menu'), toast, log, onQuit: () => location.reload(),
+      extraItems: [{ label: 'Edit touch controls', fn: () => { menu.close(); touch.edit() } }],
+      onOpenChange: (open) => touch.setActive(!open) })
     await menu.applySavedSettings()
     core.bindKeyboard()
     core.on('message', toast)
@@ -297,6 +305,7 @@ async function startGame(game) {
     t.loaded = performance.now()
     $('canvas').style.setProperty('--ar', core.M._host_aspect().toFixed(4))
     core.start()
+    touch.setActive(true)
     $('canvas').focus()
     startHud()
   } catch (e) {

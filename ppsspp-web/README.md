@@ -120,6 +120,31 @@ bun start            # http://localhost:8080/play.html
   1x resolution: 38% (22.6 fps). Skipping GPU readbacks or buffering 2 frames: no change. Measure with `--gpu`
   on a real GPU before optimising rendering. See the plan: https://claude.ai/artifact/UjBPbwprYV2KnbqJEWA4Vi
 
+## Touch controls (both pages)
+
+`public/touch-controls.js` + `touch-controls.css` draw PSP controls over the game on touch screens: D-pad,
+analog stick, the four face buttons, L, R, Start, Select and a menu button. Both pages use the same module.
+
+- **Automatic:** shown in game when the device's main pointer is a touch screen (`pointer: coarse`), hidden on
+  desktops; a gamepad connecting hides them until the next touch. "Show: on touch screens / always / never"
+  in the editor. Touch devices go fullscreen when a game starts.
+- **Feel:** SVG, so sharp at any pixel density; multi-touch through Pointer Events (several buttons at once);
+  fingers slide between buttons; between two face buttons both press; the stick is relative to where the
+  thumb lands, full tilt at 70% of its radius, 12% dead zone; a short vibration on press where supported.
+- **Layout editor:** hold the menu button (or Your games' Menu → Edit touch controls, or the server library's
+  "Touch controls" button): drag to move, tap a control to resize it or remap it, opacity, "Add button" for
+  combo buttons (any set of PSP buttons), Reset. Landscape and portrait layouts are separate; everything is
+  saved in localStorage (`ppsspp-touch-v1`) on that device. In portrait the game sits at the top.
+- **Your games (libretro):** the runtime ORs the touch state into the host's input array each frame
+  (`PSPCore.setTouch`); the menu button opens the page's menu.
+- **Server library (SDL build):** `PPSSPPWeb_SetTouchInput(buttons, x, y, stickChanged)` (in
+  `patches/ppsspp-wasm.patch`) sets the PSP controller state with `__CtrlUpdateButtons` / `__CtrlSetAnalogXY`,
+  as PPSSPP's own on-screen controls do; the menu button calls `PPSSPPWeb_PressBack` (Escape: PPSSPP's pause
+  menu). The overlay hides outside the game, where PPSSPP's menus take touches themselves.
+- Tested with `tools/touch-test.js` in an emulated Pixel 7 with real multi-touch events: Your games 12/12,
+  server library 10/10, plus a check that a touch on Cross dismisses Tekken 6's notice and the menu button opens
+  PPSSPP's pause menu.
+
 ## Playing
 
 - **Keyboard** (PPSSPP's defaults): arrow keys = D-pad, I/J/K/L = analog stick, Z/X/A/S = Cross/Circle/Square/Triangle,
@@ -299,6 +324,7 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 
 - `tools/core-bench.js <game.iso> --state 1 [--seconds 20] [--option k=v] [--profile] [--gpu]`: libretro runtime benchmark (see above).
 - `tools/start-bench.js <game.iso> [rounds] [url] [delay ms]`: click-to-first-picture timing, cold and warm cache.
+- `tools/touch-test.js play <game.iso> | classic - [outdir] [url] [profile]`: touch controls in an emulated phone.
 - `tools/copy-bench.js <game.iso> [runs] [url]`: times adding a game on Your games and checks the stored copy is byte-identical.
 - `tools/play-menu.js <game.iso> [outdir] [url]`: the in-game menu: save state, change a setting, load state, reload.
 - `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,

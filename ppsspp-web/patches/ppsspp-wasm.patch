@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 88a67ae..9dd4cc4 100644
+index 88a67ae6ca..9dd4cc48b5 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -27,7 +27,10 @@ if(FORCED_CPU)
@@ -99,7 +99,7 @@ index 88a67ae..9dd4cc4 100644
  	if(ANDROID)
  		target_link_libraries(${TargetBin} log EGL OpenSLES)
 diff --git a/Common/GPU/OpenGL/GLRenderManager.cpp b/Common/GPU/OpenGL/GLRenderManager.cpp
-index 4fe040b..d97397a 100644
+index 4fe040b6fb..d97397a7f6 100644
 --- a/Common/GPU/OpenGL/GLRenderManager.cpp
 +++ b/Common/GPU/OpenGL/GLRenderManager.cpp
 @@ -146,6 +146,13 @@ bool GLRenderManager::ThreadFrame() {
@@ -117,7 +117,7 @@ index 4fe040b..d97397a 100644
  			task = renderThreadQueue_.front();
  			renderThreadQueue_.pop();
 diff --git a/Common/Input/InputState.cpp b/Common/Input/InputState.cpp
-index 144eaa0..ee14ec7 100644
+index 144eaa0839..ee14ec7106 100644
 --- a/Common/Input/InputState.cpp
 +++ b/Common/Input/InputState.cpp
 @@ -1,4 +1,5 @@
@@ -127,7 +127,7 @@ index 144eaa0..ee14ec7 100644
  
  #include "Common/Input/InputState.h"
 diff --git a/Common/MemArenaPosix.cpp b/Common/MemArenaPosix.cpp
-index 8db293a..0a3ac5d 100644
+index 8db293a86b..0a3ac5df46 100644
 --- a/Common/MemArenaPosix.cpp
 +++ b/Common/MemArenaPosix.cpp
 @@ -16,6 +16,7 @@
@@ -159,7 +159,7 @@ index 8db293a..0a3ac5d 100644
  	// Keep the range reserved and map the views over it, so nothing else can be allocated in the gaps
  	// between them, or where a view is about to go (see MemArenaAndroid.cpp).
 diff --git a/Common/TimeUtil.cpp b/Common/TimeUtil.cpp
-index f47de58..4781c43 100644
+index f47de58279..4781c43f52 100644
 --- a/Common/TimeUtil.cpp
 +++ b/Common/TimeUtil.cpp
 @@ -300,8 +300,6 @@ void sleep_ms(int ms, const char *reason) {
@@ -199,7 +199,7 @@ index f47de58..4781c43 100644
  	usleep(seconds * 1000000.0);
  #endif
 diff --git a/Core/FileLoaders/RamCachingFileLoader.cpp b/Core/FileLoaders/RamCachingFileLoader.cpp
-index c50255e..deaec26 100644
+index c50255e4c5..deaec26644 100644
 --- a/Core/FileLoaders/RamCachingFileLoader.cpp
 +++ b/Core/FileLoaders/RamCachingFileLoader.cpp
 @@ -16,6 +16,7 @@
@@ -211,7 +211,7 @@ index c50255e..deaec26 100644
  #include <cstring>
  
 diff --git a/Core/HW/Camera.cpp b/Core/HW/Camera.cpp
-index 48d7c77..5835203 100644
+index 48d7c77faa..5835203ab6 100644
 --- a/Core/HW/Camera.cpp
 +++ b/Core/HW/Camera.cpp
 @@ -15,6 +15,7 @@
@@ -223,7 +223,7 @@ index 48d7c77..5835203 100644
  #include "Core/Config.h"
  
 diff --git a/Core/MIPS/MIPS.cpp b/Core/MIPS/MIPS.cpp
-index c624a97..e63d7a0 100644
+index c624a970d1..e63d7a08b2 100644
 --- a/Core/MIPS/MIPS.cpp
 +++ b/Core/MIPS/MIPS.cpp
 @@ -96,7 +96,7 @@ static inline void ARM32WriteFPSCR(u32 fpscr) {
@@ -263,7 +263,7 @@ index c624a97..e63d7a0 100644
  #elif PPSSPP_ARCH(ARM64)
  	ARM64WriteFPCR(g_savedHostMode);
 diff --git a/Core/Util/PathUtil.cpp b/Core/Util/PathUtil.cpp
-index caa91ba..974aa8e 100644
+index caa91ba8ba..974aa8e61d 100644
 --- a/Core/Util/PathUtil.cpp
 +++ b/Core/Util/PathUtil.cpp
 @@ -1,4 +1,5 @@
@@ -273,7 +273,7 @@ index caa91ba..974aa8e 100644
  
  #include "Common/File/Path.h"
 diff --git a/GPU/Common/VertexDecoderCommon.h b/GPU/Common/VertexDecoderCommon.h
-index a14f9c6..724dff0 100644
+index a14f9c6aba..724dff03d0 100644
 --- a/GPU/Common/VertexDecoderCommon.h
 +++ b/GPU/Common/VertexDecoderCommon.h
 @@ -471,6 +471,7 @@ class VertexDecoderJitCache {
@@ -285,7 +285,7 @@ index a14f9c6..724dff0 100644
  };
  #endif
 diff --git a/SDL/SDLGLGraphicsContext.cpp b/SDL/SDLGLGraphicsContext.cpp
-index 16dbac2..42b55b1 100644
+index 16dbac2e65..42b55b11d3 100644
 --- a/SDL/SDLGLGraphicsContext.cpp
 +++ b/SDL/SDLGLGraphicsContext.cpp
 @@ -474,7 +474,15 @@ bool SDLGLGraphicsContext::InitSurface(WindowSystem winsys, void *data1, void *d
@@ -318,7 +318,7 @@ index 16dbac2..42b55b1 100644
  	window_ = window;
  	return true;
 diff --git a/SDL/SDLGLGraphicsContext.h b/SDL/SDLGLGraphicsContext.h
-index 061ffdc..8bc90b2 100644
+index 061ffdc653..8bc90b2575 100644
 --- a/SDL/SDLGLGraphicsContext.h
 +++ b/SDL/SDLGLGraphicsContext.h
 @@ -35,6 +35,11 @@ class SDLGLGraphicsContext : public GraphicsContext {
@@ -334,7 +334,7 @@ index 061ffdc..8bc90b2 100644
  		renderManager_->ThreadEnd();
  	}
 diff --git a/SDL/SDLJoystick.cpp b/SDL/SDLJoystick.cpp
-index 1dee449..2f82898 100644
+index 1dee449566..2f82898455 100644
 --- a/SDL/SDLJoystick.cpp
 +++ b/SDL/SDLJoystick.cpp
 @@ -134,10 +134,19 @@ InputKeyCode SDLJoystick::getKeycodeForButton(SDL_GamepadButton button) {
@@ -358,12 +358,13 @@ index 1dee449..2f82898 100644
  		return NKCODE_BUTTON_10;
  	case SDL_GAMEPAD_BUTTON_BACK:
 diff --git a/SDL/SDLMain.cpp b/SDL/SDLMain.cpp
-index feeae55..05317d7 100644
+index feeae55400..08967c18b9 100644
 --- a/SDL/SDLMain.cpp
 +++ b/SDL/SDLMain.cpp
-@@ -1,4 +1,41 @@
+@@ -1,4 +1,42 @@
  
 +#include "Core/HW/Display.h"
++#include "Core/HLE/sceCtrl.h"
 +#include <cstddef>
 +#ifdef __EMSCRIPTEN__
 +#include <atomic>
@@ -403,7 +404,7 @@ index feeae55..05317d7 100644
  #include <cstdlib>
  #include <unistd.h>
  #include <pwd.h>
-@@ -623,6 +660,11 @@ static void PollSDLMicrophone() {
+@@ -623,6 +661,11 @@ static void PollSDLMicrophone() {
  
  // Must be called after NativeInit().
  static void InitSDLAudioDevice(const std::string &name = "") {
@@ -415,7 +416,7 @@ index feeae55..05317d7 100644
  	SDL_AudioSpec fmt{};
  	fmt.freq = g_sampleRate;
  	fmt.format = SDL_AUDIO_S16;
-@@ -1351,7 +1393,11 @@ bool System_GetPropertyBool(SystemProperty prop) {
+@@ -1351,7 +1394,11 @@ bool System_GetPropertyBool(SystemProperty prop) {
  		return false;
  #endif
  	case SYSPROP_CAN_JIT:
@@ -427,7 +428,7 @@ index feeae55..05317d7 100644
  	case SYSPROP_SUPPORTS_OPEN_FILE_IN_EDITOR:
  		return true;  // FileUtil.cpp: OpenFileInEditor
  #ifndef HTTPS_NOT_AVAILABLE
-@@ -2042,6 +2088,125 @@ void UpdateSDLCursor() {
+@@ -2042,6 +2089,146 @@ void UpdateSDLCursor() {
  #ifdef _WIN32
  #undef main
  #endif
@@ -509,6 +510,27 @@ index feeae55..05317d7 100644
 +	}
 +}
 +
++// The page's touch controls (public/touch-controls.js). Like PPSSPP's own on-screen controls
++// (UI/GamepadEmu.cpp), they set the PSP controller state directly, past the key mapping.
++// buttons: PSP_CTRL_* bits held now. x, y: the left stick, -1..1, y up; only applied when the page
++// says the stick changed, so a real gamepad's stick isn't overwritten every call.
++extern "C" EMSCRIPTEN_KEEPALIVE void PPSSPPWeb_SetTouchInput(int buttons, float x, float y, int stickChanged) {
++	static u32 held = 0;
++	const u32 now = (u32)buttons;
++	if (now != held) {
++		__CtrlUpdateButtons(now & ~held, held & ~now);
++		held = now;
++	}
++	if (stickChanged)
++		__CtrlSetAnalogXY(CTRL_STICK_LEFT, x, y);
++}
++
++// The touch controls' menu button: Escape, which PPSSPP maps to its pause menu.
++extern "C" EMSCRIPTEN_KEEPALIVE void PPSSPPWeb_PressBack() {
++	NativeKey(KeyInput(DEVICE_ID_KEYBOARD, NKCODE_ESCAPE, KeyInputFlags::DOWN));
++	NativeKey(KeyInput(DEVICE_ID_KEYBOARD, NKCODE_ESCAPE, KeyInputFlags::UP));
++}
++
 +// Browsers can't run a blocking loop on the main thread. The emulator runs on its own pthread
 +// (EmuThread) and records GL commands; once per animation frame, the page's main thread handles
 +// input and replays whatever the emulator has queued with WebGL2, then returns to the browser.
@@ -553,7 +575,7 @@ index feeae55..05317d7 100644
  int main(int argc, char *argv[]) {
  	TimeInit();
  
-@@ -2171,7 +2336,10 @@ int main(int argc, char *argv[]) {
+@@ -2171,7 +2358,10 @@ int main(int argc, char *argv[]) {
  	}
  	g_DesktopWidth = displayMode->w;
  	g_DesktopHeight = displayMode->h;
@@ -565,7 +587,7 @@ index feeae55..05317d7 100644
  	SDL_free(displayIDs);
  
  	// TODO: Should only call this if we actually intend to use OpenGL.
-@@ -2181,6 +2349,13 @@ int main(int argc, char *argv[]) {
+@@ -2181,6 +2371,13 @@ int main(int argc, char *argv[]) {
  	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
  	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
  	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -579,7 +601,7 @@ index feeae55..05317d7 100644
  
  	// Force fullscreen if the resolution is too low to run windowed.
  	if (g_DesktopWidth < 480 * 2 && g_DesktopHeight < 272 * 2) {
-@@ -2518,7 +2693,7 @@ int main(int argc, char *argv[]) {
+@@ -2518,7 +2715,7 @@ int main(int argc, char *argv[]) {
  		}
  	}
  
@@ -588,7 +610,7 @@ index feeae55..05317d7 100644
  	// linux SDL_GetPowerInfo asks upower on dbus for power information by default, can cause DrawFPS() in DebugOverlay.cpp to block and affect frame pacing
  	bool stop_battery_poll_thread = false;
  	double last_battery_poll = 0;
-@@ -2576,7 +2751,7 @@ int main(int argc, char *argv[]) {
+@@ -2576,7 +2773,7 @@ int main(int argc, char *argv[]) {
  
  			UpdateTextFocus(window);
  			UpdateSDLCursor();
@@ -597,7 +619,7 @@ index feeae55..05317d7 100644
  			kick_battery_poll_thread();
  #endif
  
-@@ -2594,9 +2769,18 @@ int main(int argc, char *argv[]) {
+@@ -2594,9 +2791,18 @@ int main(int argc, char *argv[]) {
  	} else {
  		// OpenGL mode uses this path.
  		std::thread emuThread = EmuThread_Start(graphicsContext, new NativeApplication(), [&](GraphicsContext *graphicsContext){
@@ -616,7 +638,7 @@ index feeae55..05317d7 100644
  		while (true) {
  			// OpenGL mode uses this.
  			{
-@@ -2610,7 +2794,7 @@ int main(int argc, char *argv[]) {
+@@ -2610,7 +2816,7 @@ int main(int argc, char *argv[]) {
  
  			UpdateTextFocus(window);
  			UpdateSDLCursor();
@@ -625,7 +647,7 @@ index feeae55..05317d7 100644
  			kick_battery_poll_thread();
  #endif
  
-@@ -2638,7 +2822,7 @@ int main(int argc, char *argv[]) {
+@@ -2638,7 +2844,7 @@ int main(int argc, char *argv[]) {
  		EmuThread_Join(graphicsContext, emuThread);
  	}
  
@@ -635,7 +657,7 @@ index feeae55..05317d7 100644
  	SDL_SignalSemaphore(battery_poll_thread_sema);
  	battery_poll_thread.join();
 diff --git a/UI/MainScreen.cpp b/UI/MainScreen.cpp
-index aa2912a..7f8c13d 100644
+index aa2912adeb..7f8c13d043 100644
 --- a/UI/MainScreen.cpp
 +++ b/UI/MainScreen.cpp
 @@ -414,7 +414,8 @@ void MainScreen::CreateMainButtons(UI::LinearLayout *parent, bool portrait) {
@@ -680,7 +702,7 @@ index aa2912a..7f8c13d 100644
  			tabHolder_->SetCurrentTab(2, true);
  			backFromStore_ = false;
 diff --git a/ext/CMakeLists.txt b/ext/CMakeLists.txt
-index 39f943e..7ebc22c 100644
+index 39f943e388..7ebc22c8ea 100644
 --- a/ext/CMakeLists.txt
 +++ b/ext/CMakeLists.txt
 @@ -1,6 +1,6 @@
@@ -710,7 +732,7 @@ index 39f943e..7ebc22c 100644
  		aemu_postoffice/server_cpp/native_socket_linux.cpp
  	)
 diff --git a/ext/at3_standalone/atrac3plusdsp.cpp b/ext/at3_standalone/atrac3plusdsp.cpp
-index c920eb0..8704295 100644
+index c920eb01c1..8704295d39 100644
 --- a/ext/at3_standalone/atrac3plusdsp.cpp
 +++ b/ext/at3_standalone/atrac3plusdsp.cpp
 @@ -27,7 +27,7 @@
@@ -723,7 +745,7 @@ index c920eb0..8704295 100644
  #include <emmintrin.h>
  
 diff --git a/ext/jpge/jpgd.cpp b/ext/jpge/jpgd.cpp
-index 61487d1..f7aa92a 100644
+index 61487d1c51..f7aa92a53d 100644
 --- a/ext/jpge/jpgd.cpp
 +++ b/ext/jpge/jpgd.cpp
 @@ -35,6 +35,9 @@
@@ -737,7 +759,7 @@ index 61487d1..f7aa92a 100644
  
  	#if defined(__GNUC__)
 diff --git a/headless/Headless.cpp b/headless/Headless.cpp
-index cc9ba43..d968fd2 100644
+index cc9ba438cb..d968fd29d4 100644
 --- a/headless/Headless.cpp
 +++ b/headless/Headless.cpp
 @@ -300,7 +300,8 @@ float System_GetPropertyFloat(SystemProperty prop) { return -1.0f; }
@@ -751,7 +773,7 @@ index cc9ba43..d968fd2 100644
  	case SYSPROP_CAN_JIT: return false;
  #else
 diff --git a/ppsspp_config.h b/ppsspp_config.h
-index 61b733c..8ffd948 100644
+index 61b733c160..8ffd948c11 100644
 --- a/ppsspp_config.h
 +++ b/ppsspp_config.h
 @@ -8,7 +8,15 @@

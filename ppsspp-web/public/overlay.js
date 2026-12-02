@@ -89,8 +89,9 @@ const States = {
 // ---- The menu ----------------------------------------------------------------------------------
 
 class GameMenu {
-  constructor({ core, game, root, toast, onQuit, log }) {
-    Object.assign(this, { core, game, root, toast, onQuit, log })
+  // extraItems: [{label, fn}] added to the main screen before Quit; onOpenChange(open) on open/close.
+  constructor({ core, game, root, toast, onQuit, log, extraItems = [], onOpenChange = () => {} }) {
+    Object.assign(this, { core, game, root, toast, onQuit, log, extraItems, onOpenChange })
     this.open = false
     this.screen = 'main'
     this.shot = null
@@ -116,6 +117,7 @@ class GameMenu {
       this.shot = await this.core.snapshot()   // before pausing: the frame to save with a state
       this.core.stop()
       this.root.hidden = false
+      this.onOpenChange(true)
       this.pollPad()
     }
     this.render(screen)
@@ -126,6 +128,7 @@ class GameMenu {
     this.open = false
     this.root.hidden = true
     cancelAnimationFrame(this.raf)
+    this.onOpenChange(false)
     this.core.resume()
     document.getElementById('canvas').focus()
   }
@@ -167,6 +170,7 @@ class GameMenu {
     item('Load state', () => this.render('load'))
     item('Settings', () => this.render('settings'))
     item(document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', () => this.toggleFullscreen())
+    for (const x of this.extraItems) item(x.label, () => x.fn())
     item('Quit to your games', () => this.onQuit())
     panel.append(list)
   }
