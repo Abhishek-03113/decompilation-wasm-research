@@ -428,6 +428,7 @@ function loadRuntime() {
       onRuntimeInitialized: () => resolve(window.Module),
       onAbort: (what) => {
         log('PPSSPP stopped: ' + what)
+        startFailed(new Error('PPSSPP stopped: ' + what))
         // After Start the log is hidden behind the game; go back to the launcher so it's visible.
         $('launcher').hidden = false
         $('stage').classList.remove('on')
@@ -624,12 +625,32 @@ async function start(game) {
     await startAudio(Module)
     startStats(Module)
     startTouch(Module)
+    // Still nothing on screen after a minute: say so rather than leave a black page.
+    setTimeout(() => {
+      if (Module._PPSSPPWeb_Stat(2) === 0) startFailed(new Error('PPSSPP started but drew nothing for 60 seconds.'))
+    }, 60000)
   } catch (e) {
-    log('Failed to start: ' + e.message)
-    $('launcher').hidden = false
-    $('stage').classList.remove('on')
+    startFailed(e)
   }
 }
+
+// Shown on screen (phones have no console), with Copy diagnostics; the log has the details.
+let failed = false
+function startFailed(e) {
+  if (failed) return
+  failed = true
+  log('Failed to start: ' + (e.stack || e.message || e))
+  $('launcher').hidden = false
+  $('stage').classList.remove('on')
+  Diagnostics.showFailure(e.message || String(e), () => location.reload())
+}
+Diagnostics.getLog = () => logEl.textContent
+// Errors while the emulator loads (its script can throw before it reports anything) end the start.
+Diagnostics.watch((msg) => { if (started && !failed && !(window.Module && window.Module._PPSSPPWeb_Stat && window.Module._PPSSPPWeb_Stat(2) > 0)) startFailed(new Error(msg)) })
+$('copy-diag').addEventListener('click', async () => {
+  const text = await Diagnostics.report()
+  try { await navigator.clipboard.writeText(text); $('copy-diag').textContent = 'Copied' } catch { log(text); $('copy-diag').textContent = 'Added to the log below' }
+})
 
 // --- Wiring ---------------------------------------------------------------------------------
 

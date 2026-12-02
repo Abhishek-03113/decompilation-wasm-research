@@ -244,7 +244,7 @@ function preloadCore() {
     log(`Emulator loaded in the background in ${Math.round(performance.now() - t0)} ms`)
     return c
   })()
-  coreReady.catch((e) => { log('Preloading the emulator failed: ' + e.message); coreReady = null })
+  coreReady.catch((e) => { log('Preloading the emulator failed: ' + e.message); Diagnostics.errors.push('Preload: ' + e.message); coreReady = null })
   return coreReady
 }
 
@@ -309,14 +309,28 @@ async function startGame(game) {
     $('canvas').focus()
     startHud()
   } catch (e) {
-    log('Failed to start: ' + (e.stack || e.message))
-    $('stage').classList.remove('on')
-    $('launcher').hidden = false
-    $('diag').open = true
-    $('drop-note').textContent = 'Could not start the game: ' + e.message
-    started = false
+    startFailed(e)
   }
 }
+
+// Shown on screen (phones have no console), with Copy diagnostics; the log has the details.
+function startFailed(e) {
+  if (!started) return
+  log('Failed to start: ' + (e.stack || e.message || e))
+  $('stage').classList.remove('on')
+  $('launcher').hidden = false
+  $('diag').open = true
+  $('drop-note').textContent = 'Could not start the game: ' + (e.message || e)
+  started = false
+  Diagnostics.showFailure(e.message || String(e), () => location.reload())
+}
+Diagnostics.getLog = () => $('log').textContent
+// Errors while the emulator loads or boots (before its first frame) end the start, visibly.
+Diagnostics.watch((msg) => { if (started && !(core && core.firstFrameAt)) startFailed(new Error(msg)) })
+$('copy-diag').addEventListener('click', async () => {
+  const text = await Diagnostics.report()
+  try { await navigator.clipboard.writeText(text); $('copy-diag').textContent = 'Copied' } catch { log(text); $('copy-diag').textContent = 'Added to the log below' }
+})
 
 function startHud() {
   const stage = $('stage'), stats = $('stats')

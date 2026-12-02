@@ -209,6 +209,7 @@
       <p class="tag">Runs PPSSPP's libretro core, compiled to WebAssembly, with this page's own controls. GPL-2.0-or-later.</p>
       <details id="diag">
         <summary>Diagnostics</summary>
+        <button id="copy-diag" class="btn small" type="button" style="margin-top:10px">Copy diagnostics</button>
         <div id="log"></div>
       </details>
     </div>
@@ -229,6 +230,7 @@
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 </div>
 
+<script src="diagnostics.js"></script>
 <script src="psp-meta.js"></script>
 <script src="touch-controls.js"></script>
 <script src="core/runtime.js"></script>
