@@ -1,0 +1,38 @@
+/* On-screen PSP controls (touch-controls.js), shared by index.html and play.html. Drawn in SVG over
+   the game: dark glass keys with light outlines that light up when pressed. */
+.touch-root { position: fixed; inset: 0; z-index: 3; pointer-events: none; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; --touch-opacity: .7; }
+.touch-root.editing { pointer-events: auto; background: rgba(0, 0, 0, .35); }
+.tc { position: absolute; pointer-events: auto; touch-action: none; opacity: var(--touch-opacity); }
+.touch-root.editing .tc { opacity: 1; cursor: grab; }
+.tc svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.tc-key { fill: rgba(18, 20, 24, .55); stroke: rgba(255, 255, 255, .55); stroke-width: 2; vector-effect: non-scaling-stroke;
+  transition: fill .06s ease; }
+.tc-key.on { fill: rgba(255, 255, 255, .38); stroke: rgba(255, 255, 255, .95); }
+.tc-hub { stroke: none; }
+.tc-glyph { fill: rgba(255, 255, 255, .8); }
+.tc-symbol { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.tc-label { fill: rgba(255, 255, 255, .92); font-family: Inter, system-ui, sans-serif; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.tc-stick-base { fill: rgba(18, 20, 24, .45); }
+.tc-knob { fill: rgba(236, 237, 240, .82); stroke: rgba(255, 255, 255, .95); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.tc.selected { outline: 2px dashed rgba(255, 255, 255, .9); outline-offset: 6px; border-radius: 12px; }
+
+/* Layout editor toolbar */
+.tc-toolbar { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 6;
+  width: min(560px, calc(100vw - 20px)); max-height: 62vh; overflow: auto; background: rgba(255, 255, 253, .97); color: #2b2b29;
+  border-radius: 16px; padding: 12px 14px; display: grid; gap: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+  font: 500 13px/1.4 Inter, system-ui, sans-serif; pointer-events: auto; }
+.tc-toolbar.bottom { top: auto; bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+.tc-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tc-title { font: 500 18px/1.2 "EB Garamond", Garamond, serif; color: #0f100d; margin-right: auto; text-transform: capitalize; }
+.tc-hint { margin: 0; color: #6c6d6a; font-weight: 400; font-size: 12px; }
+.tc-btn { font: 500 12px/18px Inter, system-ui, sans-serif; border: 0; border-radius: 999px; padding: 6px 12px; background: #eeeeee; color: #2b2b29; cursor: pointer; }
+.tc-btn.primary { background: #181614; color: #fffffd; }
+.tc-range { display: flex; align-items: center; gap: 10px; color: #5a5a5a; font-size: 12px; }
+.tc-range input[type=range] { flex: 1; }
+.tc-range select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid #dcdcdc; background: #fffffd; }
+.tc-map { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.tc-map-name { width: 48px; color: #767676; font-size: 12px; }
+.tc-chip { min-width: 30px; font: 600 11px/16px Inter, system-ui, sans-serif; border: 1px solid #dcdcdc; border-radius: 8px; padding: 4px 6px; background: #fffffd; color: #2b2b29; cursor: pointer; }
+.tc-chip.on { background: #181614; border-color: #181614; color: #fffffd; }
+@media (prefers-reduced-motion: reduce) { .tc-key { transition: none; } }

@@ -65,7 +65,11 @@ class PSPCore {
     this.firstFrameAt = 0     // performance.now() when the core first presented a frame
     this.firstPictureAt = 0   // ... and when that frame first had something other than black
     this.fastBoot = true      // fast-forward the black frames at the start of a game (see start())
+    this.touch = { buttons: 0, x: 0, y: 0 }   // on-screen controls (touch-controls.js), merged each frame
   }
+
+  // From the touch controls: PSP_CTRL_* bits and the stick (-1..1, y up).
+  setTouch(state) { this.touch = state }
 
   on(name, fn) { (this.listeners[name] ||= []).push(fn) }
   emit(name, value) { for (const fn of this.listeners[name] || []) fn(value) }
@@ -161,6 +165,9 @@ class PSPCore {
       const axis = (v) => (Math.abs(v) < 0.15 ? 0 : Math.round(Math.max(-1, Math.min(1, v)) * 32767))
       for (let a = 0; a < 4 && a < pad.axes.length; a++) if (axis(pad.axes[a])) input[16 + a] = axis(pad.axes[a])
     }
+    const t = this.touch
+    if (t.buttons) for (const [name, id] of Object.entries(TouchControls.toLibretro)) if (t.buttons & TouchControls.PSP[name]) input[id] = 1
+    if (t.x || t.y) { input[16] = Math.round(t.x * 32767); input[17] = Math.round(-t.y * 32767) }   // libretro: y down
     if (menu && !this.menuHeld) this.emit('menu')
     this.menuHeld = menu
   }

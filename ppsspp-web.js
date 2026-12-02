@@ -575,11 +575,33 @@ function startStats(Module) {
   })
 }
 
+// On-screen touch controls (touch-controls.js). They set the PSP controller state through
+// PPSSPPWeb_SetTouchInput, as PPSSPP's own on-screen controls do, and show only while a game is
+// running (PPSSPP's menus take touches themselves). The menu button opens PPSSPP's pause menu.
+let touch = null
+function startTouch(Module) {
+  if (!Module._PPSSPPWeb_SetTouchInput) { log('This build has no touch input (rebuild with build.sh).'); return }
+  touch = new TouchControls({
+    root: $('touch'),
+    onChange: (s) => Module._PPSSPPWeb_SetTouchInput(s.buttons, s.x, s.y, s.stickChanged ? 1 : 0),
+    onMenu: () => Module._PPSSPPWeb_PressBack(),
+  })
+  window.ppssppTouch = touch   // for tools/touch-test.js
+  let inGame = null
+  setInterval(() => {
+    const now = Module._PPSSPPWeb_Perf(4) > 0
+    if (now !== inGame && !touch.editing) { inGame = now; touch.setActive(now) }
+  }, 250)
+  $('touch-edit').addEventListener('click', () => { touch.setActive(true); touch.edit() })
+}
+
 async function start(game) {
   if (started || !game) return
   started = true
   if (game.path) try { localStorage.setItem(LAST_ITEM, game.path) } catch {}
   createAudio()
+  // On phones and tablets, go fullscreen (inside the tap, which browsers require).
+  if (TouchControls.isTouchDevice() && $('stage').requestFullscreen) $('stage').requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
   try {
     log('Loading PPSSPP…')
     const Module = await loadRuntime()
@@ -601,6 +623,7 @@ async function start(game) {
     Module.callMain(args)
     await startAudio(Module)
     startStats(Module)
+    startTouch(Module)
   } catch (e) {
     log('Failed to start: ' + e.message)
     $('launcher').hidden = false

@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="touch-controls.css">
 <style>
   /* Tokens from the Resurf design system (light only), as on index.html. */
   :root {
@@ -94,6 +95,9 @@
   #stage { position: fixed; inset: 0; background: #000; display: none; }
   #stage.on { display: grid; place-items: center; }
   #canvas:focus { outline: none; }
+  #stage { touch-action: none; }
+  /* Portrait with touch controls: the game at the top, the controls below it. */
+  html.touch-portrait #stage.on { place-items: start center; padding-top: env(safe-area-inset-top, 0px); }
   /* --ar is the core's aspect ratio (play.js sets it after loading): 480:272, or 16:9 when cropped. */
   #canvas { --ar: 1.7647; display: block; width: min(100vw, calc(100vh * var(--ar))); height: auto; aspect-ratio: var(--ar); }
   #hud { position: fixed; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; opacity: 0; transition: opacity .25s ease; }
@@ -193,6 +197,7 @@
         <dt><kbd>Q</kbd> <kbd>W</kbd></dt><dd>L, R</dd>
         <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Start, Select</dd>
         <dt><kbd>Esc</kbd></dt><dd>Menu: save and load states, settings, quit</dd>
+        <dt>Touch</dt><dd>On-screen controls appear on touch screens. Hold the menu button, or use Menu → Edit touch controls, to move, resize and remap them.</dd>
         <dt><kbd>F2</kbd></dt><dd>Speed stats</dd>
         <dt>Gamepad</dt><dd>DualShock, DualSense or Xbox layout in Chrome or Edge; press a button once after connecting. Home / PS opens the menu.</dd>
       </dl>
@@ -219,11 +224,13 @@
   <div id="booting">Starting…</div>
   <pre id="stats" aria-live="off" hidden></pre>
   <div id="toast" hidden></div>
+  <div id="touch" hidden></div>
   <div id="menu" hidden></div>
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 </div>
 
 <script src="psp-meta.js"></script>
+<script src="touch-controls.js"></script>
 <script src="core/runtime.js"></script>
 <script src="overlay.js"></script>
 <script src="play.js"></script>
