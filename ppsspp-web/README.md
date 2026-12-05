@@ -1,27 +1,81 @@
 # PPSSPP Web
 
 [PPSSPP](https://github.com/hrydgard/ppsspp) (the PSP emulator) compiled to WebAssembly and served
-by a [Bun](https://bun.sh) server. The **server provides the games**: players open the page, the games are
-downloaded into their browser's storage (OPFS) once, and the page shows them as a library (titles and art read from
-each disc). Picking a game boots it directly; PPSSPP's own menu is skipped.
-Players can't add files. First target game: **Tekken 6**.
+by a [Bun](https://bun.sh) server, behind a dark, controller-first console UI. Games come from the
+server's library or from the player's own computer, are kept in the browser's storage (OPFS), show their
+titles and art read from each disc, and boot straight into the game. Players can play together over
+**PSP ad hoc multiplayer**: the Bun server hosts the lobby and a packet relay. First target game: **Tekken 6**.
 
-| PPSSPP's menu in the browser | `cube.iso` booted from browser storage, 60 fps |
+| Home | Server library | PPSSPP: your own games |
+|---|---|---|
+| ![Home](docs/ui-home.jpg) | ![Library](docs/ui-library.jpg) | ![PPSSPP page](docs/ui-ppsspp.jpg) |
+
+## Pages
+
+| Route | What it is |
 |---|---|
-| ![PPSSPP main menu](docs/menu.png) | ![Cube demo](docs/cube.png) |
+| `/` | **Home**: continue the last game, the four ways to play, who's online. |
+| `/library/` | **Library**: the server's games, synced into the browser, played with the full PPSSPP build. |
+| `/ppsspp/` | **PPSSPP**: add an ISO / CSO / CHD / PBP from your computer and play it with the full PPSSPP build (settings, save states, multiplayer). `PPSSPP menu` opens PPSSPP's own menu. |
+| `/play.html` | **Quick play**: the same uploaded games on PPSSPP's libretro core, with this site's own menu and instant save states. Single player. |
+
+All pages share one design system, `public/ui/console.css` + `public/ui/console.js`: the top bar (pages,
+players online, gamepad, clock), a hint bar, toasts, and moving around with the arrow keys or a gamepad
+(D-pad or left stick moves focus, Cross / A picks, Circle / B goes back to Home, Start plays). The
+emulator code is shared too: `public/classic.js` runs the PPSSPP build for the Library (`public/library.js`)
+and the PPSSPP page (`public/ppsspp.js`). The server answers `/library` with a redirect to `/library/`,
+as Vercel does.
 
 ## Run it
 
 ```sh
 sh build.sh          # ~30-40 min the first time: Emscripten SDK, SDL3, PPSSPP at 7710606 + patches/
-                     # (sh build.sh core: the libretro core for Your games; sh build.sh all: both)
+                     # (sh build.sh core: the libretro core for Quick play; sh build.sh all: both)
 cp /path/to/Tekken6.iso memstick/ISO/   # games go on the server's memory stick
 bun install
 bun start            # http://localhost:8080  (bun --watch: bun run dev)
 ```
 
-Open the page, wait for the game's card to say **Ready**, and click it (or **Play** in the top bar for the last game
-played). `?menu` opens PPSSPP's own menu instead, with no game; the menu test tools use it.
+Open `http://localhost:8080/library/`, wait for the game's card to say **Ready**, and click it (or **Play** for the
+last game played). `/library/?menu` opens PPSSPP's own menu instead, with no game; the menu test tools use it.
+To play your own files instead, open `/ppsspp/` and add one.
+
+## Multiplayer (PSP ad hoc)
+
+![Two browsers in Tekken 6's Battle Lobby, each seeing the other](docs/adhoc-lobby.jpg)
+
+A PSP finds other players nearby over Wi-Fi ad hoc. PPSSPP replaces that with a server: a **lobby**
+(the "adhocctl" protocol, TCP 27312) that groups players by game and by the room a game opens, and,
+in relay mode, a **relay** ([aemu_postoffice](https://github.com/Kethen/aemu_postoffice), TCP 27313) that
+carries every packet, so nobody needs open ports. Browsers have neither TCP nor UDP sockets, so:
+
+- **In the emulator** (`patches/adhoc-web.patch`, `patches/aemu_postoffice-wasm.patch`): aemu_postoffice's
+  socket layer gets a WebSocket implementation, `client/sock_impl_web.c`. Each "TCP connection" to port
+  27312 or 27313 becomes a WebSocket to `/adhoc/<port>` carrying the same bytes; WebSockets live on the
+  page's main thread and the emulator's threads read and write through buffers. Two smaller fixes:
+  `getaddrinfo` without `AI_ADDRCONFIG` (musl probes with a socket, so every lookup failed), and each
+  player's own address is `10.x.y.z` from their MAC, as the lobby reports it.
+- **On the server** (`server/adhoc.ts`, `server/postoffice.ts`): Bun speaks both protocols directly on the
+  WebSockets. `GET /adhoc/status` lists who is online (nicknames, games and rooms), for the pages.
+  `ADHOC_UPSTREAM=host` forwards the WebSockets to another server's TCP ports instead, for example a
+  public aemu_postoffice server, so browser players meet native PPSSPP players there.
+- **On the pages** (`public/net.js`): a Multiplayer panel (on/off, nickname, rooms open now). Before PPSSPP
+  starts, the settings are written to `/opfs/web-net.ini` and passed with `--appendconfig`, which PPSSPP
+  merges over its own settings, even a game's own settings file: networking on, relay mode on, chat on,
+  the nickname. Cards show "N online" for games people are playing.
+
+To play: both players open the same game with multiplayer on and pick its ad hoc mode (Tekken 6:
+**Network → Battle Lobby**). `tools/adhoc-protocol.ts` checks both servers with fake players.
+
+Tested (2 Dec 2026), two separate headless Chromium profiles on one 4-core machine without a GPU, Tekken 6 from
+`/ppsspp/`: both log in to the lobby, join the `BTLLOBBY` room, see each other's profile in the Battle
+Lobby (packets relayed both ways), one challenges, the other gets "wishes to challenge you" and accepts,
+and both reach the shared Battle Settings screen. Starting the fight then timed out with "A network error has
+occurred": one emulator was running at 15% speed (two software-rendered emulators on 4 shared cores).
+A full match needs testing on real machines with GPUs.
+
+The relay is GPL-3.0-only, like aemu_postoffice whose protocol it implements (`server/LICENSE-GPL-3.0.txt`);
+the rest of the project is GPL-2.0-or-later. aemu_postoffice's client is already part of the PPSSPP build.
 
 ### Games on the server
 
@@ -45,9 +99,9 @@ Use current Chrome or Edge first; Firefox and Safari are untested so far. The pa
 with the COOP/COEP headers that `server.ts` sends, from `localhost` or HTTPS, or threads are disabled
 and PPSSPP won't start.
 
-## Your games: the libretro core (`play.html`)
+## Quick play: the libretro core (`play.html`)
 
-A second page, **Your games** (`/play.html`), plays disc images the player picks from their own computer,
+**Quick play** (`/play.html`, called Your games before the console UI) plays disc images the player picks from their own computer,
 with **PPSSPP's libretro core** driven by our own runtime instead of RetroArch. There are no PPSSPP menus:
 picking a game boots it.
 
@@ -131,17 +185,17 @@ analog stick, the four face buttons, L, R, Start, Select and a menu button. Both
 - **Feel:** SVG, so sharp at any pixel density; multi-touch through Pointer Events (several buttons at once);
   fingers slide between buttons; between two face buttons both press; the stick is relative to where the
   thumb lands, full tilt at 70% of its radius, 12% dead zone; a short vibration on press where supported.
-- **Layout editor:** hold the menu button (or Your games' Menu → Edit touch controls, or the server library's
+- **Layout editor:** hold the menu button (or Quick play's Menu → Edit touch controls, or the server library's
   "Touch controls" button): drag to move, tap a control to resize it or remap it, opacity, "Add button" for
   combo buttons (any set of PSP buttons), Reset. Landscape and portrait layouts are separate; everything is
   saved in localStorage (`ppsspp-touch-v1`) on that device. In portrait the game sits at the top.
-- **Your games (libretro):** the runtime ORs the touch state into the host's input array each frame
+- **Quick play (libretro):** the runtime ORs the touch state into the host's input array each frame
   (`PSPCore.setTouch`); the menu button opens the page's menu.
 - **Server library (SDL build):** `PPSSPPWeb_SetTouchInput(buttons, x, y, stickChanged)` (in
   `patches/ppsspp-wasm.patch`) sets the PSP controller state with `__CtrlUpdateButtons` / `__CtrlSetAnalogXY`,
   as PPSSPP's own on-screen controls do; the menu button calls `PPSSPPWeb_PressBack` (Escape: PPSSPP's pause
   menu). The overlay hides outside the game, where PPSSPP's menus take touches themselves.
-- Tested with `tools/touch-test.js` in an emulated Pixel 7 with real multi-touch events: Your games 12/12,
+- Tested with `tools/touch-test.js` in an emulated Pixel 7 with real multi-touch events: Quick play 12/12,
   server library 10/10, plus a check that a touch on Cross dismisses Tekken 6's notice and the menu button opens
   PPSSPP's pause menu.
 
@@ -259,6 +313,10 @@ as `memstick/` (`ISO/`, `PSP/GAME/`, `PSP/TEXTURES/`, `PSP/SYSTEM/<GAMEID>_ppssp
 Your own `server.ts` can serve games the same way: `GAMES_KEY=... ALLOWED_ORIGINS=<app origin> bun start`,
 and `GAMES_SERVER=<its https URL>` for `tools/vercel-branch.sh`.
 
+Vercel can't hold WebSockets, so multiplayer needs `server.ts` running somewhere with HTTPS:
+`ALLOWED_ORIGINS=<app origin> bun start` there, and `ADHOC_SERVER=<its https URL>` for `tools/vercel-branch.sh`
+(written to `config.json` as `adhocServer`).
+
 ## Texture packs from GitHub (`tools/remote_pack.py`)
 
 A pack published on GitHub (for Tekken 6, [Kharij's HD Texture Pack](https://github.com/kharij/Tekken-6-HD-Texture-Pack),
@@ -322,12 +380,13 @@ Allegrex VFPU vector instructions that a plain MIPS disassembler can't).
 
 ## Tools
 
+- `tools/adhoc-protocol.ts [ws://host:port]`: the multiplayer lobby and relay, with two fake players (`bun start` first).
 - `tools/core-bench.js <game.iso> --state 1 [--seconds 20] [--option k=v] [--profile] [--gpu]`: libretro runtime benchmark (see above).
 - `tools/start-bench.js <game.iso> [rounds] [url] [delay ms]`: click-to-first-picture timing, cold and warm cache.
 - `tools/touch-test.js play <game.iso> | classic - [outdir] [url] [profile]`: touch controls in an emulated phone.
-- `tools/copy-bench.js <game.iso> [runs] [url]`: times adding a game on Your games and checks the stored copy is byte-identical.
+- `tools/copy-bench.js <game.iso> [runs] [url]`: times adding a game on Quick play and checks the stored copy is byte-identical.
 - `tools/play-menu.js <game.iso> [outdir] [url]`: the in-game menu: save state, change a setting, load state, reload.
-- `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Your games** through the file picker,
+- `tools/play-upload.js <game.iso> [outdir] [seconds] [keys]`: adds a game on **Quick play** through the file picker,
   boots it with the libretro core, presses keys on a schedule and saves screenshots with the stats.
 - `tools/server-sync.js <memstick-dir>`: first visit, repeat visit, then server-side delete and change; screenshots the game list.
 - `tools/boot-game.js ISO/<file> [outdir] [seconds] [keys]`: boots a server game directly with `?boot=`,

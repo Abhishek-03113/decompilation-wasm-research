@@ -172,11 +172,9 @@ async function showGames() {
     ? `${games.length} game${games.length === 1 ? '' : 's'}, ${formatSize(games.reduce((n, g) => n + g.file.size, 0))} in this browser.`
     : 'Nothing here yet.'
   if (!games.length) {
-    box.style.display = 'block'
     box.appendChild(el('div', 'empty', 'Games you add appear here.'))
     return
   }
-  box.style.display = ''
   for (const g of games) {
     const card = el('div', 'game')
     const art = el('button', 'art')
@@ -262,6 +260,7 @@ async function startGame(game) {
   started = true
   $('launcher').hidden = true
   $('stage').classList.add('on')
+  if (window.UI) UI.inGame(true)
   // The game's cover art stays up until its first real picture, instead of a black screen.
   // On phones and tablets, go fullscreen (this runs inside the Play tap, which browsers require).
   if (TouchControls.isTouchDevice() && $('stage').requestFullscreen) $('stage').requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
@@ -318,6 +317,7 @@ function startFailed(e) {
   if (!started) return
   log('Failed to start: ' + (e.stack || e.message || e))
   $('stage').classList.remove('on')
+  if (window.UI) UI.inGame(false)
   $('launcher').hidden = false
   $('diag').open = true
   $('drop-note').textContent = 'Could not start the game: ' + (e.message || e)

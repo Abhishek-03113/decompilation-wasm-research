@@ -11,7 +11,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const [, , mode = 'play', iso, outdir = 'touch-shots', urlArg, profileArg] = process.argv
-const url = urlArg || (mode === 'play' ? 'http://localhost:8080/play.html' : 'http://localhost:8080/')
+const url = urlArg || (mode === 'play' ? 'http://localhost:8080/play.html' : 'http://localhost:8080/library/')
 fs.mkdirSync(outdir, { recursive: true })
 const gl = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required']
 const results = []

@@ -1,0 +1,50 @@
+--- a/ext/CMakeLists.txt
++++ b/ext/CMakeLists.txt
+@@ -90,7 +90,12 @@
+ 	)
+ endif()
+ 
+-if(LINUX OR ANDROID OR MACOSX OR IOS OR BSD OR EMSCRIPTEN)
++if(EMSCRIPTEN)
++	# Browsers have no TCP sockets: the adhocctl and relay connections are WebSockets.
++	list(APPEND aemu_postoffice_client_obj
++		aemu_postoffice/client/sock_impl_web.c
++	)
++elseif(LINUX OR ANDROID OR MACOSX OR IOS OR BSD)
+ 	list(APPEND aemu_postoffice_client_obj
+ 		aemu_postoffice/client/sock_impl_linux.c
+ 	)
+--- a/Core/HLE/proAdhoc.cpp
++++ b/Core/HLE/proAdhoc.cpp
+@@ -1975,6 +1975,19 @@
+ 		return 0;
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	// No sockets in a browser, so no routing table to ask. Every player gets a private address made
++	// from the last three bytes of their MAC, which the web adhocctl server (server/adhoc.ts) also
++	// uses as the player's address, so both sides agree.
++	{
++		SceNetEtherAddr mac;
++		getLocalMac(&mac);
++		uint8_t *ip = (uint8_t *)&local_ip_out.s_addr;
++		ip[0] = 10; ip[1] = mac.data[3]; ip[2] = mac.data[4]; ip[3] = mac.data[5];
++		localIpCache[target_ip.s_addr] = local_ip_out;
++		return 0;
++	}
++#endif
+ 	// Socket doesn't "leak" to the game.
+ 	int sock = socket(AF_INET, SOCK_DGRAM, 0);
+ 
+--- a/Common/Net/Resolve.cpp
++++ b/Common/Net/Resolve.cpp
+@@ -242,6 +242,9 @@
+ 	hints.ai_socktype = SOCK_STREAM;
+ #ifdef __ANDROID__
+ 	hints.ai_flags = AI_ADDRCONFIG;
++#elif defined(__EMSCRIPTEN__)
++	// AI_ADDRCONFIG makes musl probe with a socket, and browsers have none: every lookup would fail.
++	hints.ai_flags = 0;
+ #else
+ 	// AI_V4MAPPED seems to have issues on some platforms, not sure we should include it:
+ 	// http://stackoverflow.com/questions/1408030/what-is-the-purpose-of-the-ai-v4mapped-flag-in-getaddrinfo

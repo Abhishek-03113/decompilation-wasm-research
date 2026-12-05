@@ -20,6 +20,295 @@ index c1071a2..ed1dafd 100644
  	opt_len = sizeof(sockopt);
  	sockopt = 0;
  	get_ret = getsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &sockopt, &opt_len);
+diff --git a/client/sock_impl_web.c b/client/sock_impl_web.c
+new file mode 100644
+index 0000000..0d8b88d
+--- /dev/null
++++ b/client/sock_impl_web.c
+@@ -0,0 +1,283 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// Part of aemu_postoffice (https://github.com/Kethen/aemu_postoffice), browser port for PPSSPP Web.
++//
++// The sock_impl.h interface on WebSockets, for the WebAssembly build. Browsers have no TCP sockets,
++// so each "TCP connection" to the adhocctl server (port 27312) or the relay (27313) is a WebSocket
++// to the page's server, which carries the same byte stream: /adhoc/<port> by default, or whatever
++// Module.ppssppNetUrl(port) returns. WebSockets live on the browser's main thread; the emulator's
++// threads talk to them through the buffers here, guarded by one mutex. Data from the page arrives
++// through PPSSPPWeb_NetData, open/close through PPSSPPWeb_NetEvent.
++
++#include <emscripten.h>
++#include <errno.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include "sock_impl.h"
++#include "log_impl.h"
++
++#define WEB_SOCKS 64
++
++enum { WS_FREE = 0, WS_CONNECTING, WS_OPEN, WS_CLOSED };
++
++struct web_sock {
++	int state;
++	int gen;      // bumped on every reuse, so late events from an old WebSocket are ignored
++	uint8_t *rx;
++	int rx_len;
++	int rx_cap;
++};
++
++static struct web_sock socks[WEB_SOCKS];
++static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
++
++// fd = slot + 1 (0 is used by callers as "being allocated"); the id the page sees also has the generation.
++static int js_id(int slot) { return slot | (socks[slot].gen << 8); }
++
++static struct web_sock *by_id_locked(int id) {
++	int slot = id & 0xff;
++	if (slot < 0 || slot >= WEB_SOCKS) return NULL;
++	struct web_sock *s = &socks[slot];
++	if (s->state == WS_FREE || s->gen != ((id >> 8) & 0xffffff)) return NULL;
++	return s;
++}
++
++static struct web_sock *by_fd_locked(int fd) {
++	int slot = fd - 1;
++	if (slot < 0 || slot >= WEB_SOCKS || socks[slot].state == WS_FREE) return NULL;
++	return &socks[slot];
++}
++
++EMSCRIPTEN_KEEPALIVE void *PPSSPPWeb_NetAlloc(int len) { return malloc(len > 0 ? len : 1); }
++EMSCRIPTEN_KEEPALIVE void PPSSPPWeb_NetFree(void *p) { free(p); }
++
++// From the page: `len` bytes at `data` (from PPSSPPWeb_NetAlloc, freed here) arrived on socket `id`.
++EMSCRIPTEN_KEEPALIVE void PPSSPPWeb_NetData(int id, uint8_t *data, int len) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_id_locked(id);
++	if (s && s->state == WS_OPEN && len > 0) {
++		if (s->rx_len + len > s->rx_cap) {
++			int cap = s->rx_cap ? s->rx_cap : 64 * 1024;
++			while (cap < s->rx_len + len) cap *= 2;
++			uint8_t *grown = realloc(s->rx, cap);
++			if (grown) { s->rx = grown; s->rx_cap = cap; }
++		}
++		if (s->rx_len + len <= s->rx_cap) {
++			memcpy(s->rx + s->rx_len, data, len);
++			s->rx_len += len;
++		}
++	}
++	pthread_cond_broadcast(&cv);
++	pthread_mutex_unlock(&mu);
++	free(data);
++}
++
++// From the page: 1 = open, 2 = closed or failed.
++EMSCRIPTEN_KEEPALIVE void PPSSPPWeb_NetEvent(int id, int what) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_id_locked(id);
++	if (s) {
++		if (what == 1 && s->state == WS_CONNECTING) s->state = WS_OPEN;
++		else if (what == 2) s->state = WS_CLOSED;
++	}
++	pthread_cond_broadcast(&cv);
++	pthread_mutex_unlock(&mu);
++}
++
++static void js_open(int id, int port) {
++	MAIN_THREAD_ASYNC_EM_ASM({
++		var net = globalThis.ppssppNet || (globalThis.ppssppNet = { socks: {}, opened: 0, bytesIn: 0, bytesOut: 0 });
++		var id = $0;
++		var port = $1;
++		var url;
++		try {
++			url = Module['ppssppNetUrl'] ? Module['ppssppNetUrl'](port)
++				: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/adhoc/' + port;
++		} catch (e) { url = null; }
++		var ws;
++		try { ws = new WebSocket(url); } catch (e) { Module['_PPSSPPWeb_NetEvent'](id, 2); return; }
++		ws.binaryType = 'arraybuffer';
++		net.socks[id] = ws;
++		net.opened++;
++		ws.onopen = function() { Module['_PPSSPPWeb_NetEvent'](id, 1); if (net.onchange) net.onchange(); };
++		ws.onmessage = function(ev) {
++			var bytes = new Uint8Array(ev.data);
++			if (!bytes.length) return;
++			net.bytesIn += bytes.length;
++			var p = Module['_PPSSPPWeb_NetAlloc'](bytes.length);
++			HEAPU8.set(bytes, p);
++			Module['_PPSSPPWeb_NetData'](id, p, bytes.length);
++		};
++		ws.onclose = ws.onerror = function() {
++			if (net.socks[id] === ws) delete net.socks[id];
++			Module['_PPSSPPWeb_NetEvent'](id, 2);
++			if (net.onchange) net.onchange();
++		};
++	}, id, port);
++}
++
++static void js_send(int id, uint8_t *copy, int len) {
++	MAIN_THREAD_ASYNC_EM_ASM({
++		var net = globalThis.ppssppNet;
++		var ws = net && net.socks[$0];
++		if (ws && ws.readyState === 1) { ws.send(HEAPU8.slice($1, $1 + $2)); net.bytesOut += $2; }
++		Module['_PPSSPPWeb_NetFree']($1);
++	}, id, copy, len);
++}
++
++static void js_close(int id) {
++	MAIN_THREAD_ASYNC_EM_ASM({
++		var net = globalThis.ppssppNet;
++		var ws = net && net.socks[$0];
++		if (ws) { delete net.socks[$0]; try { ws.close(); } catch (e) {} if (net.onchange) net.onchange(); }
++	}, id);
++}
++
++static void deadline_after(struct timespec *ts, int ms) {
++	clock_gettime(CLOCK_REALTIME, ts);
++	ts->tv_sec += ms / 1000;
++	ts->tv_nsec += (long)(ms % 1000) * 1000000L;
++	if (ts->tv_nsec >= 1000000000L) { ts->tv_sec++; ts->tv_nsec -= 1000000000L; }
++}
++
++int native_connect_tcp_sock(const struct aemu_postoffice_sock_addr *addr4, const struct aemu_postoffice_sock_addr *bind_addr4, const struct aemu_postoffice_sock6_addr *addr6, const struct aemu_postoffice_sock6_addr *bind_addr6, bool (*abort_connection)(void *arg), void *abort_connection_arg) {
++	(void)bind_addr4; (void)bind_addr6;
++	int port = 0;
++	if (addr4) port = ((addr4->port & 0xff) << 8) | (addr4->port >> 8);
++	else if (addr6) port = ((addr6->port & 0xff) << 8) | (addr6->port >> 8);
++
++	pthread_mutex_lock(&mu);
++	int slot = -1;
++	for (int i = 0; i < WEB_SOCKS; i++) {
++		if (socks[i].state == WS_FREE) { slot = i; break; }
++	}
++	if (slot < 0) {
++		pthread_mutex_unlock(&mu);
++		LOG("%s: out of web sockets\n", __func__);
++		return AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
++	}
++	struct web_sock *s = &socks[slot];
++	s->state = WS_CONNECTING;
++	s->gen = (s->gen + 1) & 0xffffff;
++	s->rx_len = 0;
++	int id = js_id(slot);
++	js_open(id, port);
++
++	// Wait for the WebSocket to open, up to 5 s, checking for an abort every 20 ms.
++	struct timespec start;
++	clock_gettime(CLOCK_MONOTONIC, &start);
++	while (s->state == WS_CONNECTING) {
++		struct timespec ts;
++		deadline_after(&ts, 20);
++		pthread_cond_timedwait(&cv, &mu, &ts);
++		struct timespec now;
++		clock_gettime(CLOCK_MONOTONIC, &now);
++		int elapsed = (int)((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000);
++		if (s->state != WS_CONNECTING) break;
++		if (elapsed > 5000 || (abort_connection && abort_connection(abort_connection_arg))) break;
++	}
++	int ok = s->state == WS_OPEN;
++	if (!ok) {
++		s->state = WS_FREE;
++		pthread_mutex_unlock(&mu);
++		js_close(id);
++		LOG("%s: could not open a WebSocket for port %d\n", __func__, port);
++		return AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
++	}
++	pthread_mutex_unlock(&mu);
++	return slot + 1;
++}
++
++int native_close_tcp_sock(int fd) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_fd_locked(fd);
++	int id = -1;
++	if (s) {
++		id = js_id(fd - 1);
++		s->state = WS_FREE;
++		s->rx_len = 0;
++		free(s->rx);
++		s->rx = NULL;
++		s->rx_cap = 0;
++	}
++	pthread_cond_broadcast(&cv);
++	pthread_mutex_unlock(&mu);
++	if (id >= 0) js_close(id);
++	return 0;
++}
++
++int native_send(int fd, const char *buf, int len) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_fd_locked(fd);
++	int state = s ? s->state : WS_CLOSED;
++	int id = s ? js_id(fd - 1) : -1;
++	pthread_mutex_unlock(&mu);
++	if (state == WS_CONNECTING) return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
++	if (state != WS_OPEN) { errno = EPIPE; return -1; }
++	if (len <= 0) return 0;
++	uint8_t *copy = malloc(len);
++	if (!copy) return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
++	memcpy(copy, buf, len);
++	js_send(id, copy, len);
++	return len;
++}
++
++static int take(int fd, char *buf, int len, int consume) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_fd_locked(fd);
++	int ret;
++	if (!s) {
++		ret = -1;
++	} else if (s->rx_len > 0) {
++		ret = len < s->rx_len ? len : s->rx_len;
++		memcpy(buf, s->rx, ret);
++		if (consume) {
++			memmove(s->rx, s->rx + ret, s->rx_len - ret);
++			s->rx_len -= ret;
++		}
++	} else if (s->state == WS_CLOSED) {
++		ret = 0;
++	} else {
++		ret = AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
++	}
++	pthread_mutex_unlock(&mu);
++	return ret;
++}
++
++int native_recv(int fd, char *buf, int len) { return take(fd, buf, len, 1); }
++int native_peek(int fd, char *buf, int len) { return take(fd, buf, len, 0); }
++
++bool native_send_buf_not_full(int fd) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_fd_locked(fd);
++	bool ok = s && s->state == WS_OPEN;
++	pthread_mutex_unlock(&mu);
++	return ok;
++}
++
++bool native_hung_up(int fd) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_fd_locked(fd);
++	bool hung = !s || s->state == WS_CLOSED;
++	pthread_mutex_unlock(&mu);
++	return hung;
++}
++
++void native_wait(int fd, bool for_write, int timeout_ms) {
++	pthread_mutex_lock(&mu);
++	struct web_sock *s = by_fd_locked(fd);
++	if (s) {
++		struct timespec ts;
++		deadline_after(&ts, timeout_ms);
++		while (s->state != WS_FREE) {
++			bool ready = for_write ? s->state != WS_CONNECTING : (s->rx_len > 0 || s->state == WS_CLOSED);
++			if (ready) break;
++			if (pthread_cond_timedwait(&cv, &mu, &ts) == ETIMEDOUT) break;
++		}
++	}
++	pthread_mutex_unlock(&mu);
++}
 diff --git a/server_cpp/common.cpp b/server_cpp/common.cpp
 index abe37ab..6ff1cdc 100644
 --- a/server_cpp/common.cpp

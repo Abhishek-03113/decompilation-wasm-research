@@ -51,11 +51,11 @@ fi
 # The libretro core's helpers (file streams, VFS); only the core target uses them.
 [ -f ppsspp/libretro/libretro-common/include/libretro.h ] || (cd ppsspp && git submodule update --init --depth 1 libretro/libretro-common)
 # (Re)apply our patches whenever they change, so a `git pull` here reaches an existing work dir.
-PATCH_SUM=$(cat "$HERE/patches/ppsspp-wasm.patch" "$HERE/patches/libretro-wasm.patch" "$HERE/patches/aemu_postoffice-wasm.patch" | cksum)
+PATCH_SUM=$(cat "$HERE/patches/ppsspp-wasm.patch" "$HERE/patches/libretro-wasm.patch" "$HERE/patches/adhoc-web.patch" "$HERE/patches/aemu_postoffice-wasm.patch" | cksum)
 if [ "$(cat ppsspp/.web-patches 2>/dev/null)" != "$PATCH_SUM" ]; then
   echo "Applying patches/"
-  (cd ppsspp && git checkout -q -- . && git apply "$HERE/patches/ppsspp-wasm.patch" && git apply "$HERE/patches/libretro-wasm.patch")
-  (cd ppsspp/ext/aemu_postoffice && git checkout -q -- . && git apply "$HERE/patches/aemu_postoffice-wasm.patch")
+  (cd ppsspp && git checkout -q -- . && git apply "$HERE/patches/ppsspp-wasm.patch" && git apply "$HERE/patches/libretro-wasm.patch" && git apply "$HERE/patches/adhoc-web.patch")
+  (cd ppsspp/ext/aemu_postoffice && git checkout -q -- . && rm -f client/sock_impl_web.c && git apply "$HERE/patches/aemu_postoffice-wasm.patch")
   echo "$PATCH_SUM" > ppsspp/.web-patches
 fi
 

@@ -80,7 +80,7 @@ function parseSfo(b) {
 }
 
 async function gameInfo(file, path) {
-  if (/EBOOT\.PBP$/i.test(path)) {
+  if (/\.PBP$/i.test(path)) {
     // PBP header: magic, version, then the offsets of PARAM.SFO, ICON0, ICON1, PIC0, PIC1, SND0, PSP, PSAR.
     const h = new DataView(await file.slice(0, 40).arrayBuffer())
     if (h.getUint32(0, true) !== 0x50425000) return {}

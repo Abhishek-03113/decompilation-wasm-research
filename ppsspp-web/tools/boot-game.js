@@ -11,7 +11,7 @@ const [game, outDir, seconds, plan] = [process.argv[2], process.argv[3] || '.', 
   const page = await browser.newPage({ viewport: { width: 960, height: 544 } })
   const lines = []; const t0 = Date.now(); const st = () => ((Date.now() - t0) / 1000).toFixed(1)
   page.on('console', (m) => lines.push(`${st()} ${m.text()}`))
-  await page.goto('http://localhost:8080/?boot=' + encodeURIComponent(game))
+  await page.goto('http://localhost:8080/library/?boot=' + encodeURIComponent(game))
   await page.waitForFunction(() => !document.querySelector('#start').disabled, null, { timeout: 600000 })
   // A white page behind the canvas: a canvas that is transparent (alpha 0) then shows up white
   // instead of looking right on black, as it did before the opaque-canvas fix.

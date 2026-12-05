@@ -5,7 +5,9 @@
 #   MANIFEST_URL=https://<project>.supabase.co/functions/v1/games   a private Supabase bucket
 #   GAMES_SERVER=https://...                                       your own server.ts
 #   neither: an empty memstick/manifest.json ("no games")
-#   MANIFEST_URL=... sh tools/vercel-branch.sh          (after build.sh; then push the branch)
+# Vercel can't hold WebSockets, so multiplayer needs a server.ts running elsewhere (it hosts the lobby
+# and relay): ADHOC_SERVER=https://play.example.com
+#   MANIFEST_URL=... ADHOC_SERVER=... sh tools/vercel-branch.sh   (after build.sh; then push the branch)
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 REPO=$(git -C "$HERE" rev-parse --show-toplevel)
@@ -24,6 +26,8 @@ git rm -rq --cached . 2>/dev/null || true
 find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 
 cp "$HERE"/public/*.html "$HERE"/public/*.js "$HERE"/public/*.css .
+# The console UI and the pages that live in folders (/library/, /ppsspp/).
+for d in ui library ppsspp; do mkdir -p "$d" && cp "$HERE/public/$d"/* "$d/"; done
 mkdir -p build memstick
 cp "$HERE"/public/build/PPSSPPSDL.js "$HERE"/public/build/PPSSPPSDL.wasm "$HERE"/public/build/PPSSPPSDL.data build/
 # The libretro core and its runtime, for play.html (sh build.sh core).
@@ -32,11 +36,16 @@ if [ -f "$HERE/public/build/ppsspp-core.wasm" ]; then
   cp "$HERE"/public/core/*.js core/
   cp "$HERE"/public/build/ppsspp-core.js "$HERE"/public/build/ppsspp-core.wasm "$HERE"/public/build/ppsspp-core.data build/
 fi
+CFG=""
 if [ -n "${MANIFEST_URL:-}" ]; then
-  printf '{"manifestUrl": "%s"}\n' "$MANIFEST_URL" > config.json
+  CFG="\"manifestUrl\": \"$MANIFEST_URL\""
 elif [ -n "${GAMES_SERVER:-}" ]; then
-  printf '{"gamesServer": "%s"}\n' "$GAMES_SERVER" > config.json
+  CFG="\"gamesServer\": \"$GAMES_SERVER\""
 fi
+if [ -n "${ADHOC_SERVER:-}" ]; then
+  CFG="${CFG:+$CFG, }\"adhocServer\": \"$ADHOC_SERVER\""
+fi
+[ -z "$CFG" ] || printf '{%s}\n' "$CFG" > config.json
 printf '{"dirs":[],"files":[]}\n' > memstick/manifest.json
 cat > vercel.json <<'EOF'
 {

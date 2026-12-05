@@ -17,6 +17,8 @@
 import { timingSafeEqual } from 'node:crypto'
 import { readdir, stat } from 'node:fs/promises'
 import { join, normalize, relative, sep } from 'node:path'
+import { AdhocLobby } from './server/adhoc.ts'
+import { PostOffice } from './server/postoffice.ts'
 
 const port = Number(process.env.PORT) || 8080
 const publicDir = join(import.meta.dir, 'public')
@@ -178,14 +180,51 @@ async function serveMemstick(req: Request, pathname: string): Promise<Response> 
   return serveFile(req, filePath, 'no-cache')
 }
 
-const server = Bun.serve({
+// --- Multiplayer (ad hoc) --------------------------------------------------------------------
+// PPSSPP's ad hoc play needs a lobby (port 27312) and, since browsers can't send each other packets,
+// a relay (27313). The browser build opens a WebSocket for each of those connections:
+//   /adhoc/27312  the lobby (server/adhoc.ts)       /adhoc/27313  the relay (server/postoffice.ts)
+//   /adhoc/status  who's online, for the pages
+// ADHOC_UPSTREAM=host forwards the WebSockets to another ad hoc server's TCP ports instead, e.g. a
+// public aemu_postoffice server, so browser players meet native PPSSPP players there.
+const adhocUpstream = process.env.ADHOC_UPSTREAM || ''
+const lobby = new AdhocLobby()
+const relay = new PostOffice()
+const quiet = process.env.ADHOC_LOG === '0'
+lobby.log = relay.log = (line) => { if (!quiet) console.log(line) }
+
+interface WsData { port: number; stream?: { send(d: Uint8Array): void; close(): void }; tcp?: any; queue?: Uint8Array[] }
+
+function adhocAllowed(req: Request): boolean {
+  const origin = req.headers.get('origin')
+  if (!origin) return true
+  try { if (new URL(origin).host === new URL(req.url).host) return true } catch {}
+  return allowedOrigins.includes(origin)
+}
+
+function adhocStatus(): Response {
+  const body = adhocUpstream
+    ? { upstream: adhocUpstream, players: null, games: [] }
+    : { ...lobby.status(), relay: relay.status() }
+  return new Response(JSON.stringify(body), { headers: { ...isolationHeaders, 'Content-Type': contentTypes['.json'], 'Cache-Control': 'no-store' } })
+}
+
+const server = Bun.serve<WsData, {}>({
   port,
   // Bun drops a connection after 10 s without traffic by default; a browser busy writing a big
   // game file to disk can pause reading for longer than that.
   idleTimeout: 120,
-  async fetch(req) {
+  async fetch(req, srv) {
     const url = new URL(req.url)
     const pathname = decodeURIComponent(url.pathname)
+
+    if (pathname === '/adhoc/status') return withHeaders(adhocStatus(), corsHeaders(req))
+    const adhoc = /^\/adhoc\/(27312|27313)$/.exec(pathname)
+    if (adhoc) {
+      if (!adhocAllowed(req)) return textResponse(403, 'Forbidden')
+      if (srv.upgrade(req, { data: { port: Number(adhoc[1]) } })) return undefined as unknown as Response
+      return textResponse(426, 'WebSocket only')
+    }
 
     if (pathname.startsWith('/memstick/')) {
       const cors = corsHeaders(req)
@@ -197,14 +236,56 @@ const server = Bun.serve({
     const rel = pathname.endsWith('/') ? pathname + 'index.html' : pathname
     const filePath = inside(publicDir, rel)
     if (!filePath) return textResponse(403, 'Forbidden')
-    if (!(await Bun.file(filePath).exists())) return textResponse(404, 'Not found')
+    if (!(await Bun.file(filePath).exists())) {
+      // /library -> /library/ (the pages are folders with an index.html, as on Vercel).
+      if (!pathname.endsWith('/') && await Bun.file(join(filePath, 'index.html')).exists()) {
+        return new Response(null, { status: 308, headers: { ...isolationHeaders, Location: pathname + '/' + url.search } })
+      }
+      return textResponse(404, 'Not found')
+    }
     // Always revalidate: PPSSPPSDL.js and PPSSPPSDL.wasm must come from the same build. A .wasm
     // cached from an earlier build next to a new .js fails with "ASM_CONSTS[...] is not a function".
     return serveFile(req, filePath, 'no-cache')
+  },
+  websocket: {
+    maxPayloadLength: 1 << 20,
+    idleTimeout: 120,
+    sendPings: true,
+    open(ws) {
+      const d = ws.data
+      if (adhocUpstream) {
+        // Bridge to the upstream server's TCP port; bytes from the page wait until it's connected.
+        d.queue = []
+        Bun.connect({
+          hostname: adhocUpstream, port: d.port,
+          socket: {
+            open(sock) { d.tcp = sock; for (const q of d.queue!) sock.write(q); d.queue = [] },
+            data(_sock, chunk) { ws.sendBinary(chunk) },
+            close() { ws.close() },
+            error() { ws.close() },
+          },
+        }).catch(() => ws.close())
+        return
+      }
+      d.stream = { send: (b) => { ws.sendBinary(b) }, close: () => ws.close() }
+      ;(d.port === 27312 ? lobby : relay).open(d.stream)
+    },
+    message(ws, msg) {
+      const d = ws.data
+      const bytes = typeof msg === 'string' ? new TextEncoder().encode(msg) : new Uint8Array(msg)
+      if (adhocUpstream) { if (d.tcp) d.tcp.write(bytes); else d.queue!.push(bytes); return }
+      if (d.stream) (d.port === 27312 ? lobby : relay).data(d.stream, bytes)
+    },
+    close(ws) {
+      const d = ws.data
+      if (d.tcp) d.tcp.end()
+      if (d.stream) (d.port === 27312 ? lobby : relay).close(d.stream)
+    },
   },
 })
 
 console.log(`PPSSPP web runtime: http://localhost:${server.port}`)
 if (gamesKey) console.log('Games need a key (GAMES_KEY is set)')
 if (allowedOrigins.length) console.log(`Pages from ${allowedOrigins.join(', ')} may fetch games`)
+console.log(adhocUpstream ? `Multiplayer: forwarding to ${adhocUpstream}:27312/27313` : 'Multiplayer: lobby and relay at /adhoc/27312 and /adhoc/27313')
 console.log(`Games from ${memstickDir} (${SYNCED.map((d) => d.dir + (d.pattern ? '/' + d.pattern.source : '')).join(', ')})`)
