@@ -2,218 +2,91 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Play Your Games · PPSSPP Web</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06080e">
+<title>Quick play · PPSSPP Web</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="touch-controls.css">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600&display=swap">
+<link rel="stylesheet" href="/ui/console.css">
+<link rel="stylesheet" href="/touch-controls.css">
 <style>
-  /* Tokens from the Resurf design system (light only), as on index.html. */
-  :root {
-    --ground: #f8f8f8; --card: #efefef; --tile: #f3f3f3; --paper: #fffffd;
-    --ink: #0f100d; --ink-button: #181614; --ink-title: #2b2b29; --ink-body: #6c6d6a;
-    --ink-nav: #5a5a5a; --ink-muted: #767676; --ink-faint: #939393;
-    --line: #e5e6e3; --chip: #dcdcdc; --grey-button: #eeeeee; --blue: #4078e8; --bad: #b4372c;
-    --serif: "EB Garamond", Garamond, "Times New Roman", serif;
-    --sans: "Inter", -apple-system, "SF Pro Text", system-ui, sans-serif;
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --radius-card: 14px; --radius-button: 8px; --radius-small: 6px; --radius-pill: 999px;
-    --shadow-float: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.07);
-    --shadow-tab: 0 1px 2px rgba(0,0,0,.08);
-    color-scheme: light;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; background: var(--ground); color: var(--ink-title);
-    font: 400 14px/21px var(--sans); -webkit-font-smoothing: antialiased; }
-  [hidden] { display: none !important; }
-  p { margin: 0; }
-  .wrap { max-width: 896px; margin: 0 auto; padding: 0 32px; }
-  @media (max-width: 600px) { .wrap { padding: 0 16px; } }
-
-  nav { position: sticky; top: 0; z-index: 3; background: linear-gradient(var(--ground) 70%, rgba(248,248,248,0)); }
-  nav .wrap { display: flex; justify-content: space-between; align-items: center; height: 64px; gap: 16px; }
-  .wordmark { font: 500 20px/1 var(--serif); color: var(--ink); text-decoration: none; }
-  .navlinks { display: flex; gap: 24px; font: 500 13px/20px var(--sans); }
-  .navlinks a { color: var(--ink-nav); text-decoration: none; } .navlinks a:hover, .navlinks a[aria-current] { color: var(--ink); }
-
-  .btn { font: 500 13px/20px var(--sans); border: 0; border-radius: var(--radius-button); padding: 8px 14px; cursor: pointer;
-    background: var(--grey-button); color: var(--ink-title); display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
-  .btn.primary { background: var(--ink-button); color: var(--paper); }
-  .btn.small { padding: 5px 11px; border-radius: var(--radius-small); font-size: 12px; }
-  .btn:hover { filter: brightness(.96); } .btn.primary:hover { filter: brightness(1.25); }
-  .btn:disabled { opacity: .45; cursor: default; filter: none; }
-  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-
-  h1, h2 { font: 500 40px/44px var(--serif); letter-spacing: -0.02em; color: var(--ink); margin: 0; }
-  h1 span, h2 span { display: block; color: var(--ink-faint); }
-  @media (max-width: 600px) { h1, h2 { font-size: 32px; line-height: 36px; } }
-  .lede { color: var(--ink-body); max-width: 540px; }
-  .hero { padding: 56px 0 28px; display: grid; gap: 16px; }
-
-  /* Upload: one big drop target */
-  .drop { border: 1.5px dashed var(--chip); border-radius: var(--radius-card); background: var(--tile); padding: 28px 20px;
-    display: grid; gap: 10px; justify-items: center; text-align: center; transition: background .15s ease, border-color .15s ease; }
-  .drop.over { background: var(--paper); border-color: var(--ink-faint); }
-  .drop b { font: 500 15px/22px var(--sans); color: var(--ink-title); }
-  .drop small { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
-  .track { width: min(420px, 100%); height: 4px; border-radius: var(--radius-pill); background: var(--chip); overflow: hidden; }
-  .track i { display: block; height: 100%; width: 0; background: var(--ink-button); }
-  .notice { background: var(--card); border-radius: var(--radius-card); padding: 14px 16px; color: var(--ink-body); max-width: 540px; }
-  .notice strong { color: var(--ink-title); font-weight: 500; }
-
-  section { padding: 24px 0 40px; display: grid; gap: 20px; }
-  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  @media (max-width: 800px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
-  .game { background: var(--card); border-radius: var(--radius-card); padding: 6px 6px 0; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
-  .art { position: relative; aspect-ratio: 480 / 272; border-radius: 10px; background: var(--tile) center / cover no-repeat;
-    overflow: hidden; display: grid; place-items: center; cursor: pointer; border: 0; padding: 0; width: 100%; }
-  .art .initial { font: 500 44px/1 var(--serif); color: var(--ink-faint); }
-  .art .icon { position: absolute; left: 10px; bottom: 10px; width: 72px; aspect-ratio: 144 / 80; border-radius: var(--radius-small);
-    background: var(--paper) center / cover no-repeat; box-shadow: var(--shadow-float); }
-  .art .icon.alone { position: static; width: 46%; }
-  .meta { padding: 10px 8px 12px; display: grid; gap: 8px; min-width: 0; }
-  .meta b { font: 500 14px/20px var(--sans); color: var(--ink-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-  .meta small { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
-  .actions { display: flex; gap: 6px; }
-  .empty { background: var(--card); border-radius: var(--radius-card); padding: 28px 16px; color: var(--ink-body); text-align: center; }
-
-  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 12px; line-height: 19px; color: var(--ink-muted); margin: 0;
-    background: var(--card); border-radius: var(--radius-card); padding: 14px; max-width: 540px; }
-  .keys dt { color: var(--ink-title); } .keys dd { margin: 0; }
-  kbd { font: 500 11px/14px var(--sans); background: var(--paper); box-shadow: var(--shadow-tab); border-radius: 4px; padding: 2px 5px; color: var(--ink-title); }
-
-  footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 24px 0 48px; }
-  footer .wrap { display: grid; gap: 16px; }
-  footer .tag { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
-  details summary { cursor: pointer; font: 500 13px/20px var(--sans); color: var(--ink-nav); }
-  #log { font: 11px/16px var(--mono); white-space: pre-wrap; max-height: 260px; overflow: auto; color: var(--ink-body);
-    background: var(--card); border-radius: var(--radius-button); padding: 10px; margin-top: 10px; }
-
-  /* Game stage */
-  #stage { position: fixed; inset: 0; background: #000; display: none; }
-  #stage.on { display: grid; place-items: center; }
-  #canvas:focus { outline: none; }
-  #stage { touch-action: none; }
-  /* Portrait with touch controls: the game at the top, the controls below it. */
+  /* Quick play: play.js builds its cards as .game > .art + .meta (title block, actions). */
+  .game { cursor: default; }
+  .game .art { all: unset; box-sizing: border-box; cursor: pointer; position: relative; aspect-ratio: 480 / 272; border-radius: calc(var(--r-lg) - 6px);
+    overflow: hidden; display: grid; place-items: center; background: linear-gradient(140deg, #1b2440, #14182b) center / cover no-repeat; }
+  .game .art:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .game .meta { display: grid; gap: 10px; padding: 0 6px; min-width: 0; }
+  .game .meta > div:first-child { display: grid; gap: 2px; min-width: 0; }
+  .game .meta b { font: 600 14.5px/1.35 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .game .meta small { color: var(--muted); font-size: 12px; }
+  .game .actions { display: flex; gap: 6px; }
+  .drop { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 30px 20px; border-radius: var(--r-lg);
+    border: 1.5px dashed rgba(255, 189, 74, .45); background: linear-gradient(160deg, rgba(255, 189, 74, .08), rgba(155, 108, 255, .05)); transition: border-color .2s, background .2s; }
+  .drop.over { border-color: var(--warn); background: linear-gradient(160deg, rgba(255, 189, 74, .16), rgba(155, 108, 255, .08)); }
+  .drop b { font: 600 17px/1.3 var(--display); }
+  .drop small { color: var(--muted); font-size: 12.5px; }
+  .drop .track { width: min(420px, 90%); }
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 5; background: rgba(18, 24, 41, .95); border: 1px solid var(--edge-2);
+    padding: 10px 16px; border-radius: var(--r-pill); box-shadow: var(--shadow); font: 500 13px/1.3 var(--sans); }
+  #stage { place-items: center; }
+  #stage.on { display: grid; }
   html.touch-portrait #stage.on { place-items: start center; padding-top: env(safe-area-inset-top, 0px); }
   /* --ar is the core's aspect ratio (play.js sets it after loading): 480:272, or 16:9 when cropped. */
   #canvas { --ar: 1.7647; display: block; width: min(100vw, calc(100vh * var(--ar))); height: auto; aspect-ratio: var(--ar); }
-  #hud { position: fixed; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; opacity: 0; transition: opacity .25s ease; }
-  #stage.chrome #hud, #hud:hover, #hud:focus-within { opacity: 1; }
-  #hud .btn { background: rgba(255,255,253,.92); box-shadow: var(--shadow-float); padding: 5px 11px; border-radius: var(--radius-pill); font-size: 12px; }
-  #hud .btn.primary { background: var(--ink-button); color: var(--paper); }
-  #stats { position: fixed; top: 10px; left: 10px; z-index: 2; margin: 0; padding: 8px 10px; border-radius: var(--radius-button);
-    background: rgba(8, 12, 16, .78); color: #d8e4ee; font: 12px/1.45 var(--mono); white-space: pre; pointer-events: none; }
-  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; background: rgba(255,255,253,.94); color: var(--ink-title);
-    padding: 8px 14px; border-radius: var(--radius-pill); box-shadow: var(--shadow-float); font-size: 13px; }
-  /* In-game menu (overlay.js): a paper panel over the paused frame */
-  #menu { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 16px;
-    background: rgba(15, 16, 13, .55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  .menu-panel { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--ground); border-radius: 18px;
-    box-shadow: 0 24px 48px -12px rgba(0,0,0,.35); padding: 22px; display: grid; gap: 16px; }
-  .menu-head { display: grid; gap: 2px; }
-  .menu-eyebrow { font: 500 12px/16px var(--sans); color: var(--ink-muted); letter-spacing: .02em; }
-  .menu-panel h2 { font-size: 32px; line-height: 36px; }
-  .menu-list { display: grid; gap: 4px; }
-  .menu-item { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer;
-    padding: 11px 14px; border-radius: 10px; background: var(--card); color: var(--ink-title); font: 500 14px/20px var(--sans); }
-  .menu-item:hover { background: #e7e7e7; }
-  .menu-item:focus-visible, .menu-item:focus { outline: none; background: var(--ink-button); color: var(--paper); }
-  .menu-hint { font: 500 11px/14px var(--sans); color: inherit; opacity: .6; }
-  .menu-foot { font-size: 12px; line-height: 19px; color: var(--ink-muted); }
-  .menu-error { color: var(--bad); }
-  .slot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .slot { all: unset; box-sizing: border-box; cursor: pointer; background: var(--card); border-radius: 12px; padding: 5px 5px 0; display: grid; min-width: 0; }
-  .slot:focus { outline: 2px solid var(--ink-button); outline-offset: 2px; }
-  .slot:disabled { cursor: default; opacity: .5; }
-  .slot-pic { aspect-ratio: 16 / 9; border-radius: 8px; background: var(--tile) center / cover no-repeat; display: grid; place-items: center; }
-  .slot-empty { font: 500 18px/1 var(--serif); color: var(--ink-faint); }
-  .slot-label { display: grid; padding: 7px 6px 9px; }
-  .slot-label b { font: 500 13px/18px var(--sans); color: var(--ink-title); }
-  .slot-label small { font-size: 12px; line-height: 17px; color: var(--ink-muted); }
-  .menu-tabs { display: flex; gap: 4px; background: var(--tile); border-radius: 999px; padding: 3px; flex-wrap: wrap; }
-  .menu-tab { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 999px; font: 500 12px/18px var(--sans); color: var(--ink-nav); }
-  .menu-tab[aria-selected="true"] { background: var(--paper); color: var(--ink-title); box-shadow: var(--shadow-tab); }
-  .menu-tab:focus { outline: 2px solid var(--ink-button); outline-offset: 1px; }
-  .opt-list { display: grid; gap: 4px; }
-  .opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; background: var(--card); border-radius: 10px; padding: 9px 10px 9px 14px; }
-  .opt-text { display: grid; min-width: 0; }
-  .opt-text b { font: 500 13px/18px var(--sans); color: var(--ink-title); }
-  .opt-text small { font-size: 11.5px; line-height: 16px; color: var(--ink-muted); }
-  .opt-value { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-width: 150px; justify-content: space-between;
-    background: var(--paper); border-radius: 8px; padding: 6px 8px; box-shadow: var(--shadow-tab); font: 500 12px/18px var(--sans); color: var(--ink-title); }
-  .opt-value.changed .opt-current { color: var(--blue); }
-  .opt-value:focus { outline: 2px solid var(--ink-button); outline-offset: 1px; }
-  .opt-arrow { color: var(--ink-faint); }
-  .menu-actions { display: flex; justify-content: flex-end; }
-  @media (max-width: 480px) { .slot-grid { grid-template-columns: 1fr; } .opt { grid-template-columns: 1fr; } }
-  /* Startup: the game's cover art (PIC1) dimmed, with "Starting …", until the game's first picture. */
-  #booting { position: fixed; inset: 0; display: grid; place-items: end center; padding-bottom: 12vh; color: #f2f1ec; font: 500 22px/1.2 var(--serif);
-    pointer-events: none; background: #000 center / cover no-repeat; transition: opacity .25s ease; z-index: 1; }
-  #booting::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.65)); }
-  #booting span { position: relative; text-shadow: 0 1px 8px rgba(0,0,0,.6); animation: pulse 1.6s ease-in-out infinite; }
-  #booting.done { opacity: 0; }
+  #booting span::before { display: none; }
+  #booting span { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .55; } }
-  @media (prefers-reduced-motion: reduce) { #booting span { animation: none; } #booting { transition: none; } }
 </style>
 </head>
-<body>
+<body data-page="quick">
 <div id="launcher">
-  <nav>
-    <div class="wrap">
-      <a class="wordmark" href="./">PPSSPP Web</a>
-      <div class="navlinks"><a href="./">Server library</a><a href="play.html" aria-current="page">Your games</a></div>
-    </div>
-  </nav>
-
-  <main class="wrap">
-    <header class="hero">
-      <h1>Play your own games.<span>They never leave this browser.</span></h1>
-      <p class="lede">Choose a PSP disc image from your computer. It's copied into this browser's private storage once, then starts straight away, here or on your next visit. Nothing is uploaded to a server.</p>
-      <div class="drop" id="drop">
-        <b>Drop an ISO or CSO here</b>
-        <small>or</small>
-        <button class="btn primary" id="choose" type="button">Choose a file</button>
-        <input id="file" type="file" accept=".iso,.cso,.chd" hidden>
-        <small id="drop-note">ISO, CSO or CHD. Use games you own.</small>
-        <div class="track" id="copy-bar" hidden><i></i></div>
+  <main class="screen">
+    <div class="screen-head">
+      <div>
+        <p class="eyebrow">Quick play</p>
+        <h1>Instant start, instant saves</h1>
+        <p class="lede">Your games on PPSSPP's libretro core with this site's own menu: four save-state slots per game, quick settings and the fastest startup. Single player; for multiplayer use the <a href="/ppsspp/">PPSSPP</a> page.</p>
       </div>
-      <div class="notice" id="check-box" hidden></div>
-    </header>
-
-    <section aria-labelledby="h-games">
-      <h2 id="h-games">Your games.<span id="games-sub">Stored in this browser.</span></h2>
-      <div class="grid" id="games"></div>
-    </section>
-
-    <section aria-labelledby="h-keys">
-      <h2 id="h-keys">Controls.<span>Keyboard, or a gamepad.</span></h2>
-      <dl class="keys">
-        <dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>D-pad</dd>
-        <dt><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>Analog stick</dd>
-        <dt><kbd>Z</kbd> <kbd>X</kbd> <kbd>A</kbd> <kbd>S</kbd></dt><dd>Cross, Circle, Square, Triangle</dd>
-        <dt><kbd>Q</kbd> <kbd>W</kbd></dt><dd>L, R</dd>
-        <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Start, Select</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Menu: save and load states, settings, quit</dd>
-        <dt>Touch</dt><dd>On-screen controls appear on touch screens. Hold the menu button, or use Menu → Edit touch controls, to move, resize and remap them.</dd>
-        <dt><kbd>F2</kbd></dt><dd>Speed stats</dd>
-        <dt>Gamepad</dt><dd>DualShock, DualSense or Xbox layout in Chrome or Edge; press a button once after connecting. Home / PS opens the menu.</dd>
-      </dl>
-    </section>
-  </main>
-
-  <footer>
-    <div class="wrap">
-      <p class="tag">Runs PPSSPP's libretro core, compiled to WebAssembly, with this page's own controls. GPL-2.0-or-later.</p>
-      <details id="diag">
-        <summary>Diagnostics</summary>
-        <button id="copy-diag" class="btn small" type="button" style="margin-top:10px">Copy diagnostics</button>
-        <div id="log"></div>
-      </details>
     </div>
-  </footer>
+    <div class="drop" id="drop">
+      <b>Drop an ISO or CSO here</b>
+      <small>or</small>
+      <button class="btn primary" id="choose" type="button" data-start>Choose a file</button>
+      <input id="file" type="file" accept=".iso,.cso,.chd" hidden>
+      <small id="drop-note">ISO, CSO or CHD. Copied into this browser only; shared with the PPSSPP page.</small>
+      <div class="track" id="copy-bar" hidden><i></i></div>
+    </div>
+    <div class="notice bad" id="check-box" hidden></div>
+
+    <section class="section" aria-labelledby="h-games">
+      <div class="section-head"><h2 id="h-games">Your games</h2><span class="meta" id="games-sub">Stored in this browser.</span></div>
+      <div class="shelf" id="games"></div>
+    </section>
+
+    <section class="section" aria-labelledby="h-keys">
+      <div class="section-head"><h2 id="h-keys">Controls</h2><span class="meta">Keyboard, gamepad or touch</span></div>
+      <div class="panel">
+        <dl class="keys">
+          <dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dt><dd>D-pad</dd>
+          <dt><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></dt><dd>Analog stick</dd>
+          <dt><kbd>Z</kbd> <kbd>X</kbd> <kbd>A</kbd> <kbd>S</kbd></dt><dd>Cross, Circle, Square, Triangle</dd>
+          <dt><kbd>Q</kbd> <kbd>W</kbd></dt><dd>L, R</dd>
+          <dt><kbd>Space</kbd> <kbd>Enter</kbd></dt><dd>Start, Select</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Menu: save and load states, settings, quit</dd>
+          <dt>Touch</dt><dd>On-screen controls on touch screens. Hold the menu button, or Menu → Edit touch controls, to move, resize and remap them.</dd>
+          <dt><kbd>F2</kbd></dt><dd>Speed stats</dd>
+          <dt>Gamepad</dt><dd>DualShock, DualSense or Xbox layout in Chrome or Edge; Home / PS opens the menu.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <details class="diag" id="diag">
+      <summary>Diagnostics</summary>
+      <button id="copy-diag" class="btn small" type="button" style="margin-top:12px">Copy diagnostics</button>
+      <div id="log"></div>
+    </details>
+  </main>
 </div>
 
 <div id="stage">
@@ -230,6 +103,8 @@
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 </div>
 
+<script src="/ui/console.js"></script>
+<script src="/net.js"></script>
 <script src="diagnostics.js"></script>
 <script src="psp-meta.js"></script>
 <script src="touch-controls.js"></script>

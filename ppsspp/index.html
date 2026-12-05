@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06080e">
+<title>PPSSPP · PPSSPP Web</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600&display=swap">
+<link rel="stylesheet" href="/ui/console.css">
+<link rel="stylesheet" href="/touch-controls.css">
+</head>
+<body data-page="ppsspp">
+<div id="launcher">
+  <main class="screen">
+    <div class="screen-head">
+      <div>
+        <p class="eyebrow">PPSSPP</p>
+        <h1>Your games, full PPSSPP</h1>
+        <p class="lede">Add a PSP game from your computer and play it with the complete emulator: its settings, save states, cheats and ad hoc multiplayer. Your files are copied into this browser only, never uploaded.</p>
+      </div>
+      <div class="row">
+        <button id="menu-open" class="btn" type="button">PPSSPP menu</button>
+        <button id="start" class="btn primary" type="button" data-start><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M2 1.5v11l9-5.5z" fill="currentColor"/></svg> Play</button>
+      </div>
+    </div>
+
+    <div class="notice bad" id="check-box" hidden>
+      <p><strong>This browser is missing something PPSSPP needs.</strong> Use a current Chrome or Edge.</p>
+      <div class="checks" id="check-fails"></div>
+    </div>
+
+    <section class="section" aria-labelledby="h-games">
+      <div class="section-head"><h2 id="h-games">Your games</h2><span class="meta" id="games-sub"></span></div>
+      <div class="shelf" id="games"></div>
+      <input id="file" type="file" accept=".iso,.cso,.chd,.pbp" hidden>
+    </section>
+
+    <section class="section" aria-label="Multiplayer"><div id="mp"></div></section>
+
+    <section class="section" aria-labelledby="h-how">
+      <div class="section-head"><h2 id="h-how">Playing together</h2><span class="meta">PSP ad hoc, over the internet</span></div>
+      <div class="cards">
+        <div class="panel"><h3>1 · Same game</h3><p class="sub" style="margin-top:8px">Each player adds the same game (same region) here or plays it from the Library, with multiplayer on.</p></div>
+        <div class="panel"><h3>2 · Ad hoc mode</h3><p class="sub" style="margin-top:8px">In the game, choose its ad hoc, local or wireless multiplayer mode. One player hosts a room, the others join it.</p></div>
+        <div class="panel"><h3>3 · Play</h3><p class="sub" style="margin-top:8px">The lobby and relay on this site connect you, no port forwarding. <kbd>F2</kbd> shows the connection in game.</p></div>
+      </div>
+    </section>
+
+    <details class="diag">
+      <summary>Diagnostics</summary>
+      <button id="copy-diag" class="btn small" type="button" style="margin-top:12px">Copy diagnostics</button>
+      <div class="checks" id="checks"></div>
+      <div id="log"></div>
+    </details>
+  </main>
+</div>
+
+<div id="stage">
+  <div id="hud">
+    <span class="net" id="net-chip" hidden><span class="dot"></span><span>Ad hoc ready</span></span>
+    <button id="touch-edit" class="btn" type="button">Touch controls</button>
+    <button id="copy-stats" class="btn" type="button">Copy stats</button>
+    <button id="fs" class="btn" type="button">Fullscreen</button>
+    <button id="reload" class="btn primary" type="button">Your games</button>
+  </div>
+  <div id="booting" hidden></div>
+  <pre id="stats" aria-live="off" hidden></pre>
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="touch" hidden></div>
+</div>
+
+<script src="/ui/console.js"></script>
+<script src="/diagnostics.js"></script>
+<script src="/psp-meta.js"></script>
+<script src="/touch-controls.js"></script>
+<script src="/net.js"></script>
+<script src="/classic.js"></script>
+<script src="/ppsspp.js"></script>
+</body>
+</html>

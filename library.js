@@ -1,51 +1,19 @@
-// Launcher for the PPSSPP WebAssembly build (build/PPSSPPSDL.js).
+// The server Library: games on this server, synced into the browser and played with PPSSPP.
 //
 // Games come from the server's memory stick (ISO/ and PSP/GAME/) and are synced into the browser's
-// Origin Private File System (OPFS) under memstick/. The WebAssembly side mounts OPFS at /opfs
-// before main() runs, so PPSSPP's memory stick is /opfs/memstick: the synced games plus this
-// player's own saves and settings. The page shows the games as a library (titles and art read from
-// each disc's PARAM.SFO, ICON0 and PIC1); picking one boots it directly, skipping PPSSPP's own menu.
+// Origin Private File System (OPFS) under memstick/. The WebAssembly side mounts OPFS at /opfs, so
+// PPSSPP's memory stick is /opfs/memstick: the synced games plus this player's own saves and
+// settings. Each game shows its title and art read from the disc; picking one boots it directly
+// (classic.js), skipping PPSSPP's own menu.
 'use strict'
 
 const $ = (id) => document.getElementById(id)
-const logEl = $('log')
-
-function log(line) {
-  logEl.textContent += line + '\n'
-  logEl.scrollTop = logEl.scrollHeight
-}
+const log = (line) => Classic.log(line)
 
 function formatSize(bytes) {
   if (bytes >= 1 << 30) return (bytes / (1 << 30)).toFixed(2) + ' GB'
   if (bytes >= 1 << 20) return (bytes / (1 << 20)).toFixed(1) + ' MB'
   return Math.round(bytes / 1024) + ' KB'
-}
-
-// --- Browser checks -------------------------------------------------------------------------
-
-function runChecks() {
-  const canvas = document.createElement('canvas')
-  const checks = [
-    ['Cross-origin isolated (threads)', window.crossOriginIsolated === true,
-      'Serve the page with the COOP/COEP headers (bun start does this).'],
-    ['SharedArrayBuffer', typeof SharedArrayBuffer === 'function', 'Needs cross-origin isolation.'],
-    ['WebGL 2', !!canvas.getContext('webgl2'), 'Turn on hardware acceleration in the browser.'],
-    ['Private file storage (OPFS)', !!(navigator.storage && navigator.storage.getDirectory),
-      'Use a current Chrome, Edge, Firefox or Safari.'],
-  ]
-  const box = $('checks')
-  box.textContent = ''
-  let allOk = true
-  for (const [name, ok, fix] of checks) {
-    const div = document.createElement('div')
-    div.className = ok ? 'ok' : 'bad'
-    div.textContent = (ok ? '✓ ' : '✗ ') + name + (ok ? '' : ': ' + fix)
-    box.appendChild(div)
-    if (!ok) $('check-fails').appendChild(div.cloneNode(true))
-    allOk = allOk && ok
-  }
-  $('check-box').hidden = allOk
-  return allOk
 }
 
 // --- Syncing games from the server ----------------------------------------------------------
@@ -108,7 +76,7 @@ class DownloadPool {
   constructor(size) {
     this.idle = []
     this.waiting = []
-    for (let i = 0; i < size; i++) this.idle.push(new Worker('sync-worker.js'))
+    for (let i = 0; i < size; i++) this.idle.push(new Worker('/sync-worker.js'))
   }
   async run(job, onBytes, onPiece) {
     const worker = this.idle.pop() || await new Promise((r) => this.waiting.push(r))
@@ -137,12 +105,12 @@ class DownloadPool {
 //                                     file (supabase/functions/games: a private Storage bucket)
 // A games source with a key asks for it once; it's kept in this browser.
 const KEY_ITEM = 'ppsspp-games-key'
-let gamesBase = ''
+let gamesBase = '/'   // this site, from any page
 let manifestUrl = ''
 
 async function loadConfig() {
   try {
-    const res = await fetch('config.json', { cache: 'no-store' })
+    const res = await fetch('/config.json', { cache: 'no-store' })
     if (!res.ok) return
     const cfg = await res.json()
     if (cfg.gamesServer) gamesBase = String(cfg.gamesServer).replace(/\/*$/, '/')
@@ -243,7 +211,7 @@ async function syncGames() {
       if (performance.now() - lastLabel < 200) return
       lastLabel = performance.now()
       bar.firstElementChild.style.width = (total ? done / total * 100 : 100).toFixed(1) + '%'
-      for (const g of library) if (g.pending) setPill(g, 'Downloading ' + Math.floor((g.got || 0) / g.file.size * 100) + '%')
+      for (const g of library) if (g.pending) setPill(g, 'Downloading ' + Math.floor((g.got || 0) / g.file.size * 100) + '%', 'busy')
       label.textContent = `Downloading: ${formatSize(done)} of ${formatSize(total)} (${files} of ${todo.length} files)`
     }
     // Parallel lanes, each a worker thread with its own file. Many small files (a texture pack)
@@ -294,7 +262,6 @@ async function syncGames() {
     : 'No games on this server yet.'
   await readLibrary(memstick)
 }
-
 // --- Library --------------------------------------------------------------------------------
 // One card per game: disc images in ISO/ and homebrew in PSP/GAME/<name>/EBOOT.PBP. Until the
 // files are in browser storage a card shows the file name; then its title, game ID and art are
@@ -314,16 +281,12 @@ function titleFromPath(path) {
   return name.replace(/_+/g, ' ')
 }
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag)
-  if (cls) e.className = cls
-  if (text !== undefined) e.textContent = text
-  return e
-}
+const el = (tag, cls, text) => { const e = UI.el(tag, cls); if (text !== undefined) e.textContent = text; return e }
+const PLAY_SVG = '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M2 1.5v11l9-5.5z" fill="currentColor"/></svg>'
 
-function setPill(g, text, ready) {
+function setPill(g, text, state) {
   g.pill.textContent = text
-  g.pill.classList.toggle('ready', !!ready)
+  g.pill.className = 'pill' + (state ? ' ' + state : '')
 }
 
 function showLibrary(manifest) {
@@ -332,17 +295,19 @@ function showLibrary(manifest) {
   library = []
   byPath.clear()
   for (const file of gameFiles(manifest)) {
-    const g = { file, path: file.path, title: titleFromPath(file.path), ready: false, got: 0 }
+    const g = { file, path: file.path, title: titleFromPath(file.path), ready: false, got: 0, discId: '' }
     const card = g.card = el('button', 'game')
     card.type = 'button'
     card.setAttribute('aria-disabled', 'true')
     const art = g.art = el('div', 'art')
     art.appendChild(el('span', 'initial', g.title.charAt(0).toUpperCase()))
     const play = el('span', 'play')
-    play.innerHTML = '<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path d="M2 1.5v11l9-5.5z" fill="#181614"/></svg>'
-    art.appendChild(play)
-    const meta = el('div', 'meta')
-    const row = el('div', 'row')
+    play.innerHTML = PLAY_SVG
+    g.badge = el('span', 'badge')
+    g.badge.hidden = true
+    art.append(play, g.badge)
+    const meta = el('div', 'game-meta')
+    const row = el('div', 'title-row')
     g.name = el('b', '', g.title)
     g.pill = el('span', 'pill', 'Checking')
     row.append(g.name, g.pill)
@@ -350,16 +315,19 @@ function showLibrary(manifest) {
     g.sub = el('small', '', g.kind + ' · ' + formatSize(file.size))
     meta.append(row, g.sub)
     card.append(art, meta)
-    card.addEventListener('click', () => { if (g.ready) start(g) })
+    card.addEventListener('click', () => { if (g.ready) start(g); else UI.toast(g.title + ' is still downloading') })
     box.appendChild(card)
     library.push(g)
     byPath.set(file.path, g)
   }
   $('library-sub').textContent = library.length
-    ? `${library.length} game${library.length === 1 ? '' : 's'} on this server.`
-    : 'Nothing here yet.'
-  if (!library.length) box.appendChild(el('div', 'empty', 'No games on this server yet. Put ISO, CSO or CHD files in its memstick/ISO folder.'))
-  box.style.display = library.length ? '' : 'block'
+    ? `${library.length} game${library.length === 1 ? '' : 's'} · ${formatSize(library.reduce((n, g) => n + g.file.size, 0))}`
+    : ''
+  if (!library.length) {
+    const empty = el('div', 'empty')
+    empty.append(el('b', '', 'No games on this server yet'), el('span', '', 'Put ISO, CSO or CHD files in the server\'s memstick/ISO folder, or add your own on the PPSSPP page.'))
+    box.appendChild(empty)
+  }
 }
 
 async function readLibrary(memstick) {
@@ -370,10 +338,11 @@ async function readLibrary(memstick) {
       const file = await (await dir.getFileHandle(parts[parts.length - 1])).getFile()
       const { sfo = {}, icon, pic } = await gameInfo(file, g.path)
       if (sfo.TITLE) { g.title = sfo.TITLE.trim(); g.name.textContent = g.title }
-      if (sfo.DISC_ID) g.sub.textContent = sfo.DISC_ID.replace(/^([A-Z]{4})(\d+)$/, '$1-$2') + ' · ' + formatSize(g.file.size)
+      if (sfo.DISC_ID) { g.discId = sfo.DISC_ID; g.sub.textContent = sfo.DISC_ID.replace(/^([A-Z]{4})(\d+)$/, '$1-$2') + ' · ' + formatSize(g.file.size) }
       const hasPic = pic && pic.size > 0
-      if (hasPic) g.art.style.backgroundImage = `url(${URL.createObjectURL(pic)})`
+      if (hasPic) { g.cover = URL.createObjectURL(pic); g.art.style.backgroundImage = `url(${g.cover})` }
       if (icon && icon.size > 0) {
+        g.iconBlob = icon
         const i = el('span', 'icon' + (hasPic ? '' : ' alone'))
         i.style.backgroundImage = `url(${URL.createObjectURL(icon)})`
         g.art.prepend(i)
@@ -385,13 +354,26 @@ async function readLibrary(memstick) {
     g.ready = true
     g.card.setAttribute('aria-disabled', 'false')
     g.card.setAttribute('aria-label', 'Play ' + g.title)
-    setPill(g, 'Ready', true)
+    setPill(g, 'Ready', 'ready')
   }
   pickFeatured()
+  showOnline(lastStatus)
 }
 
-// The nav's Play button starts ?boot=<path> when given (tools/boot-game.js), else the last game played.
-// ?menu makes it open PPSSPP's own menu with no game, for the tools that test the menu.
+// "N online" on the cards of games people are playing right now.
+let lastStatus = null
+function showOnline(st) {
+  lastStatus = st
+  const count = new Map((st && st.games ? st.games : []).map((x) => [x.id, x.players]))
+  for (const g of library) {
+    const n = g.discId ? count.get(g.discId) || 0 : 0
+    g.badge.hidden = !n
+    g.badge.innerHTML = `<span class="dot on"></span>${n} online`
+  }
+}
+
+// The top Play button starts ?boot=<path> when given (tools/boot-game.js), else the last game played.
+// ?menu opens PPSSPP's own menu with no game, for the tools that test the menu.
 let featured = null
 function pickFeatured() {
   const q = new URLSearchParams(location.search)
@@ -404,269 +386,39 @@ function pickFeatured() {
   const boot = q.get('boot')
   let last = ''
   try { last = localStorage.getItem(LAST_ITEM) || '' } catch {}
-  featured = (boot && (byPath.get(boot) || { path: boot, title: boot })) || byPath.get(last) || library[0] || null
-  $('start').textContent = featured ? 'Play ' + featured.title : 'Play'
+  featured = (boot && (byPath.get(boot) || { path: boot, title: boot, ready: true })) || byPath.get(last) || library.find((g) => g.ready) || null
+  $('start').lastChild.textContent = featured ? ' Play ' + featured.title : ' Play'
   $('start').disabled = !featured
 }
 
-
-// --- Starting PPSSPP ------------------------------------------------------------------------
-
-let started = false
-
-function loadRuntime() {
-  return new Promise((resolve, reject) => {
-    window.Module = {
-      canvas: $('canvas'),
-      print: (t) => { console.log(t); log(t) },
-      printErr: (t) => { console.warn(t); if (!/mprotect|Heap resize|CreateDir|Registered VFS/.test(t)) log(t) },
-      locateFile: (p) => 'build/' + p,
-      preRun: [() => {
-        // HOME is where PPSSPP's file browser opens; /opfs/games is then one click away.
-        window.Module.ENV.HOME = '/opfs'
-      }],
-      onRuntimeInitialized: () => resolve(window.Module),
-      onAbort: (what) => {
-        log('PPSSPP stopped: ' + what)
-        startFailed(new Error('PPSSPP stopped: ' + what))
-        // After Start the log is hidden behind the game; go back to the launcher so it's visible.
-        $('launcher').hidden = false
-        $('stage').classList.remove('on')
-        reject(new Error(String(what)))
-      },
-    }
-    const s = document.createElement('script')
-    s.src = 'build/PPSSPPSDL.js'
-    s.onerror = () => reject(new Error('build/PPSSPPSDL.js is missing. Run build.sh first.'))
-    document.body.appendChild(s)
-  })
-}
-
-async function mountOPFS(Module) {
-  Module._PPSSPPWeb_MountOPFS()
-  for (let i = 0; i < 200; i++) {
-    const state = Module._PPSSPPWeb_OPFSState()
-    if (state === 1) return
-    if (state === -1) throw new Error('Could not mount browser storage at /opfs')
-    await new Promise((r) => setTimeout(r, 25))
-  }
-  throw new Error('Timed out mounting browser storage')
-}
-
-// --- Audio ---------------------------------------------------------------------------------
-// Browsers only allow audio to start from a user gesture, so the AudioContext is created
-// synchronously in the Play / menu click, before any await.
-let audio = null
-
-function createAudio() {
+// Remembered for the Home page's "Continue" card: title, where, and a small icon.
+async function rememberPlayed(g, where, extra) {
   try {
-    const ctx = new AudioContext({ latencyHint: 'interactive' })
-    const ready = ctx.audioWorklet.addModule('audio-worklet.js').then(() => {
-      const node = new AudioWorkletNode(ctx, 'ppsspp-audio', { numberOfInputs: 0, outputChannelCount: [2] })
-      node.connect(ctx.destination)
-      return node
-    })
-    audio = { ctx, ready, ring: 0 }
-    window.ppssppAudio = audio // for debugging and tools/input-audio.js
-  } catch (e) {
-    log('Audio unavailable: ' + e.message)
-  }
-}
-
-async function startAudio(Module) {
-  if (!audio) return
-  try {
-    const node = await audio.ready
-    // Stay ~50 ms ahead of the audio thread: low enough for a fighting game, with room for hiccups.
-    const targetFrames = Math.round(audio.ctx.sampleRate * 0.05)
-    audio.ring = Module._PPSSPPWeb_StartAudio(audio.ctx.sampleRate, targetFrames)
-    node.port.postMessage({ buffer: Module.HEAPU8.buffer, ptr: audio.ring })
-    if (audio.ctx.state !== 'running') await audio.ctx.resume()
-    log(`Audio: ${audio.ctx.sampleRate} Hz AudioWorklet, ${Math.round(targetFrames / audio.ctx.sampleRate * 1000)} ms buffer`)
-  } catch (e) {
-    log('Audio failed to start: ' + e.message)
-  }
-}
-
-// --- Stats overlay (F2) ---------------------------------------------------------------------
-
-let statsTimer = 0
-let lastCounts = null
-
-function readStats(Module) {
-  const now = performance.now()
-  const counts = { t: now, page: Module._PPSSPPWeb_Stat(0), emu: Module._PPSSPPWeb_Stat(1), drawn: Module._PPSSPPWeb_Stat(2) }
-  const s = {
-    inGame: Module._PPSSPPWeb_Perf(4) > 0,
-    vps: Module._PPSSPPWeb_Perf(0),
-    fps: Module._PPSSPPWeb_Perf(1),
-    speed: Module._PPSSPPWeb_Perf(3),
-  }
-  if (lastCounts) {
-    const dt = (now - lastCounts.t) / 1000
-    s.pageHz = (counts.page - lastCounts.page) / dt
-    s.emuHz = (counts.emu - lastCounts.emu) / dt
-    s.drawnHz = (counts.drawn - lastCounts.drawn) / dt
-  }
-  lastCounts = counts
-  if (audio && audio.ring) {
-    const h = new Uint32Array(Module.HEAPU8.buffer, audio.ring, 4)
-    s.audioMs = ((h[0] - h[1]) >>> 0) / audio.ctx.sampleRate * 1000
-    s.underruns = h[2]
-  }
-  const pads = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean)
-  s.pad = pads.length ? pads[0].id + (pads[0].mapping === 'standard' ? '' : ' (non-standard mapping)') : 'none'
-  return s
-}
-
-function formatStats(s) {
-  const lines = []
-  if (s.inGame) lines.push(`Game: ${s.fps.toFixed(0)} fps · speed ${s.speed.toFixed(0)}% (${s.vps.toFixed(1)} vblanks/s)`)
-  else lines.push('Game: not running (menu)')
-  if (s.emuHz !== undefined) lines.push(`Threads: page ${s.pageHz.toFixed(0)} Hz · emulator ${s.emuHz.toFixed(0)} Hz · drawn ${s.drawnHz.toFixed(0)} Hz`)
-  if (s.audioMs !== undefined) lines.push(`Audio: ${s.audioMs.toFixed(0)} ms buffered · ${s.underruns} silent frames`)
-  lines.push(`Gamepad: ${s.pad}`)
-  return lines.join('\n')
-}
-
-// What the WebGL side looks like, for bug reports. getContext returns the context PPSSPP created.
-function graphicsReport() {
-  const c = $('canvas')
-  const lines = [`Canvas: ${c.width}x${c.height} drawn at ${c.clientWidth}x${c.clientHeight} css px, devicePixelRatio ${devicePixelRatio}`]
-  const gl = c.getContext('webgl2')
-  if (!gl) return lines.concat('WebGL 2: no context on the canvas').join('\n')
-  const info = gl.getExtension('WEBGL_debug_renderer_info')
-  lines.push(`WebGL 2: ${info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)}` +
-    ` · ${gl.isContextLost() ? 'CONTEXT LOST' : 'context ok'}`)
-  const a = gl.getContextAttributes()
-  if (a) lines.push(`Context: antialias ${a.antialias} · alpha ${a.alpha} · preserveDrawingBuffer ${a.preserveDrawingBuffer} · ${a.powerPreference}`)
-  return lines.join('\n')
-}
-
-function startStats(Module) {
-  const box = $('stats')
-  // A lost WebGL context (GPU reset, driver crash, out of GPU memory) leaves a black canvas.
-  $('canvas').addEventListener('webglcontextlost', () => {
-    log('WebGL context lost: the GPU process reset or ran out of memory. Reload the page.')
-    box.hidden = false
-  })
-  // The HUD (Library, Fullscreen, Copy stats) stays out of the way while a game runs. It shows when
-  // the mouse moves, and whenever PPSSPP isn't running the game (its pause menu, or after leaving it).
-  const stage = $('stage')
-  let moved = 0
-  window.addEventListener('mousemove', () => { moved = performance.now() })
-  const tick = () => {
-    const s = readStats(Module)
-    box.textContent = formatStats(s)
-    if (s.inGame) $('booting').hidden = true
-    stage.classList.toggle('chrome', !s.inGame || performance.now() - moved < 2500)
-  }
-  tick()
-  statsTimer = setInterval(tick, 500)
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'F2') { box.hidden = !box.hidden; e.preventDefault() }
-  }, true)
-  $('copy-stats').addEventListener('click', async () => {
-    const recent = logEl.textContent.trim().split('\n').slice(-40).join('\n')
-    const report = formatStats(readStats(Module)) + '\n' + graphicsReport() + '\n' + navigator.userAgent +
-      '\n--- last log lines ---\n' + recent
-    try { await navigator.clipboard.writeText(report); $('copy-stats').textContent = 'Copied' }
-    catch { log(report); $('copy-stats').textContent = 'Copied to log' }
-    setTimeout(() => { $('copy-stats').textContent = 'Copy stats' }, 1500)
-  })
-}
-
-// On-screen touch controls (touch-controls.js). They set the PSP controller state through
-// PPSSPPWeb_SetTouchInput, as PPSSPP's own on-screen controls do, and show only while a game is
-// running (PPSSPP's menus take touches themselves). The menu button opens PPSSPP's pause menu.
-let touch = null
-function startTouch(Module) {
-  if (!Module._PPSSPPWeb_SetTouchInput) { log('This build has no touch input (rebuild with build.sh).'); return }
-  touch = new TouchControls({
-    root: $('touch'),
-    onChange: (s) => Module._PPSSPPWeb_SetTouchInput(s.buttons, s.x, s.y, s.stickChanged ? 1 : 0),
-    onMenu: () => Module._PPSSPPWeb_PressBack(),
-  })
-  window.ppssppTouch = touch   // for tools/touch-test.js
-  let inGame = null
-  setInterval(() => {
-    const now = Module._PPSSPPWeb_Perf(4) > 0
-    if (now !== inGame && !touch.editing) { inGame = now; touch.setActive(now) }
-  }, 250)
-  $('touch-edit').addEventListener('click', () => { touch.setActive(true); touch.edit() })
-}
-
-async function start(game) {
-  if (started || !game) return
-  started = true
-  if (game.path) try { localStorage.setItem(LAST_ITEM, game.path) } catch {}
-  createAudio()
-  // On phones and tablets, go fullscreen (inside the tap, which browsers require).
-  if (TouchControls.isTouchDevice() && $('stage').requestFullscreen) $('stage').requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
-  try {
-    log('Loading PPSSPP…')
-    const Module = await loadRuntime()
-    await mountOPFS(Module)
-    for (const d of ['/opfs/memstick', '/opfs/memstick/ISO']) {
-      try { Module.FS.mkdir(d) } catch (e) { /* already there */ }
+    localStorage.setItem(LAST_ITEM, g.path)
+    let icon = ''
+    if (g.iconBlob && g.iconBlob.size < 120000) {
+      icon = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(''); fr.readAsDataURL(g.iconBlob) })
     }
-    $('launcher').hidden = true
-    $('stage').classList.add('on')
-    $('canvas').focus()
-    // The game goes on the command line, so PPSSPP boots it directly instead of opening its menu.
-    const args = ['--memstick=/opfs/memstick']
-    $('booting').hidden = !game.path
-    if (game.path) {
-      if (!/^[\w .()\[\]/-]+$/.test(game.path) || game.path.split('/').includes('..')) throw new Error('Bad game path ' + game.path)
-      args.push('/opfs/memstick/' + game.path)
-    }
-    log('Starting PPSSPP ' + args.join(' '))
-    Module.callMain(args)
-    await startAudio(Module)
-    startStats(Module)
-    startTouch(Module)
-    // Still nothing on screen after a minute: say so rather than leave a black page.
-    setTimeout(() => {
-      if (Module._PPSSPPWeb_Stat(2) === 0) startFailed(new Error('PPSSPP started but drew nothing for 60 seconds.'))
-    }, 60000)
-  } catch (e) {
-    startFailed(e)
-  }
+    localStorage.setItem('ppsspp-continue', JSON.stringify({ title: g.title, discId: g.discId || '', where, icon, at: Date.now(), ...extra }))
+  } catch {}
 }
 
-// Shown on screen (phones have no console), with Copy diagnostics; the log has the details.
-let failed = false
-function startFailed(e) {
-  if (failed) return
-  failed = true
-  log('Failed to start: ' + (e.stack || e.message || e))
-  $('launcher').hidden = false
-  $('stage').classList.remove('on')
-  Diagnostics.showFailure(e.message || String(e), () => location.reload())
+async function start(g) {
+  if (!g || Classic.started) return
+  if (g.path) await rememberPlayed(g, '/library/', { boot: g.path })
+  Classic.start({ path: g.path ? '/opfs/memstick/' + g.path : '', title: g.title, cover: g.cover || '' })
 }
-Diagnostics.getLog = () => logEl.textContent
-// Errors while the emulator loads (its script can throw before it reports anything) end the start.
-Diagnostics.watch((msg) => { if (started && !failed && !(window.Module && window.Module._PPSSPPWeb_Stat && window.Module._PPSSPPWeb_Stat(2) > 0)) startFailed(new Error(msg)) })
-$('copy-diag').addEventListener('click', async () => {
-  const text = await Diagnostics.report()
-  try { await navigator.clipboard.writeText(text); $('copy-diag').textContent = 'Copied' } catch { log(text); $('copy-diag').textContent = 'Added to the log below' }
-})
 
 // --- Wiring ---------------------------------------------------------------------------------
 
 $('start').addEventListener('click', () => start(featured))
-$('fs').addEventListener('click', () => {
-  const el = $('stage')
-  if (el.requestFullscreen) el.requestFullscreen().catch(() => {})
-})
-$('reload').addEventListener('click', () => location.reload())
+Classic.runChecks()
+Net.mountPanel($('mp'), { names: () => Object.fromEntries(library.filter((g) => g.discId).map((g) => [g.discId, g.title])), onStatus: showOnline })
 
-const ok = runChecks()
-if (!ok) log('Some browser features are missing; PPSSPP may not start.')
 function sync() {
   $('key-box').hidden = true
   syncGames()
-    .then(() => { if (!$('start').disabled) $('start').focus() })
+    .then(() => { if (!$('start').disabled) UI.focus(document.querySelector('.game[aria-disabled="false"]') || $('start')) })
     .catch((e) => {
       if (e instanceof NeedsKey) {
         $('sync-label').textContent = 'Locked.'
@@ -688,6 +440,4 @@ $('key-form').addEventListener('submit', (e) => {
   sync()
 })
 
-if (navigator.storage && navigator.storage.getDirectory) {
-  loadConfig().then(sync)
-}
+if (navigator.storage && navigator.storage.getDirectory) loadConfig().then(sync)
